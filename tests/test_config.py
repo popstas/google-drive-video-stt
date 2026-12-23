@@ -2802,6 +2802,7 @@ def test_generated_config_ships_the_new_sections(tmp_path):
         "task_url": "",
         "ignore_telegram_when_planfix": False,
         "lead_by_email_since": "",
+        "lead_by_email_skip_tags": [],
     }
 
 
@@ -3554,3 +3555,24 @@ def test_lead_by_email_since_is_off_by_default_and_round_trips(tmp_path):
     assert on.planfix_lead_by_email_since == "2026-12-24T00:00:00+00:00"
     dumped = _config_to_yaml_dict(on, config_file)
     assert dumped["planfix"]["lead_by_email_since"] == on.planfix_lead_by_email_since
+
+
+def test_lead_by_email_skip_tags_default_empty_and_round_trip(tmp_path):
+    off = load_config(config_path=write_config(tmp_path, CALL_BOOKING_BASE))
+    assert off.planfix_lead_by_email_skip_tags == ()
+
+    raw = {**CALL_BOOKING_BASE, "planfix": {"lead_by_email_skip_tags": ["internal"]}}
+    config_file = write_config(tmp_path, raw)
+    on = load_config(config_path=config_file)
+
+    assert on.planfix_lead_by_email_skip_tags == ("internal",)
+    dumped = _config_to_yaml_dict(on, config_file)
+    assert dumped["planfix"]["lead_by_email_skip_tags"] == ["internal"]
+
+
+def test_lead_by_email_skip_tags_rejects_a_bare_string(tmp_path):
+    """Silently ignoring it would comment the very calls it was meant to hold back."""
+    raw = {**CALL_BOOKING_BASE, "planfix": {"lead_by_email_skip_tags": "internal"}}
+
+    with pytest.raises(ValueError, match="lead_by_email_skip_tags"):
+        load_config(config_path=write_config(tmp_path, raw))

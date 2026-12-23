@@ -266,6 +266,8 @@ class Config:
     # client's calendar email. Blank = off; the date keeps a reprocessed backlog from
     # being commented into leads after the fact.
     planfix_lead_by_email_since: str = ""
+    # ``meta`` tags that keep such a call out of any lead (internal meetings).
+    planfix_lead_by_email_skip_tags: tuple[str, ...] = ()
     presets: tuple[Preset, ...] = ()
     # Google OAuth is config-owned and inline-first. ``google_credentials``/
     # ``google_token`` hold inline mappings (the OAuth client JSON and the saved
@@ -1030,6 +1032,15 @@ def _parse_planfix_meta_fields(value: object) -> tuple[str, ...]:
     return tuple(names)
 
 
+def _parse_skip_tags(value: object) -> tuple[str, ...]:
+    """Read ``planfix.lead_by_email_skip_tags``; a non-list must not pass as empty."""
+    if value is None:
+        return ()
+    if not isinstance(value, list):
+        raise ValueError(f"planfix.lead_by_email_skip_tags must be a list, got: {value!r}")
+    return tuple(tag for tag in (_yaml_str(entry) for entry in value) if tag)
+
+
 def _parse_stt_presets(value: object) -> tuple[str, ...]:
     """Read ``output.stt_presets``, defaulting to the single ``keypoints`` preset."""
     if value is None:
@@ -1168,6 +1179,7 @@ def _config_from_yaml(
     planfix_lead_by_email_since = _since_text(
         planfix.get("lead_by_email_since"), source="planfix.lead_by_email_since"
     )
+    planfix_lead_by_email_skip_tags = _parse_skip_tags(planfix.get("lead_by_email_skip_tags"))
 
     (
         google_credentials,
@@ -1415,6 +1427,7 @@ def _config_from_yaml(
         planfix_task_url=planfix_task_url,
         planfix_ignore_telegram_when_planfix=planfix_ignore_telegram_when_planfix,
         planfix_lead_by_email_since=planfix_lead_by_email_since,
+        planfix_lead_by_email_skip_tags=planfix_lead_by_email_skip_tags,
         presets=presets,
         google_credentials=google_credentials,
         google_token=google_token,
@@ -1754,6 +1767,8 @@ def _default_config_dict(
             # e.g. 2026-12-24: from then on an unbooked call with calendar.client_emails
             # is commented into the client's only lead. Blank = off.
             "lead_by_email_since": "",
+            # meta tags of calls that must never reach a lead this way.
+            "lead_by_email_skip_tags": [],
         },
         # true = add the invited outsiders' emails (the client) to .meta.yml and the
         # Telegram summary. Needs calendar.events.readonly authorized for the service
@@ -1968,6 +1983,7 @@ def _config_to_yaml_dict(config: Config, config_file: Path | None = None) -> dic
             "task_url": config.planfix_task_url,
             "ignore_telegram_when_planfix": config.planfix_ignore_telegram_when_planfix,
             "lead_by_email_since": config.planfix_lead_by_email_since,
+            "lead_by_email_skip_tags": list(config.planfix_lead_by_email_skip_tags),
         },
         "meet": {
             "folder_names": list(config.meet_folder_names),

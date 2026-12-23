@@ -497,7 +497,9 @@ granted ones); a missing scope raises `AuthError` telling you to re-auth. Adding
   `create_comment_url`) knows exactly one lead for the client's calendar addresses.
   Those come only from the event named like the recording (`client_emails(...,
   recording=)`): the nearest event in time is good enough to show, never to write on.
-  It runs in `process_item`, after the gate. The match is not a booking and changes
+  It runs in `process_item` once, after the presets and before the meta document, so
+  that `planfix.lead_by_email_skip_tags` can hold back a call by its `meta` tags
+  (failing closed when `meta` said nothing). The match is not a booking and changes
   nothing in Telegram: no calendly chat, no task link, and
   `ignore_telegram_when_planfix` does not apply. The date is what keeps a preset
   backfill from commenting old calls into leads.

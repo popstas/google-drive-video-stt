@@ -187,6 +187,11 @@ the comment; none, several or a failed search write nothing. Telegram is unaffec
 With `call_booking.disable_recognition: true` a folder without a `telegram` chat skips
 unbooked calls before any search. Blank turns it off.
 
+`planfix.lead_by_email_skip_tags: [internal-meeting]` names the `meta` tags (yours, from
+the `tags` entity's `allowed` list) of calls that must never reach a lead this way.
+With the list set, a call whose `meta` is missing or empty is kept out too. Empty by
+default.
+
 Turning on `call_booking` and `planfix` means comments start being posted to real
 tasks on the first cycle. Check `gdstt doctor` for `planfix: url=set, token=set`
 before enabling the service, not after.

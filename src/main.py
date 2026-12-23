@@ -528,12 +528,31 @@ def _client_emails(
         return []
 
 
+def _meta_forbids_lead(artifacts: dict[str, str], file_name: str, config: Config) -> str:
+    """Why this call's tags keep it out of any lead, or ``""``.
+
+    With tags to skip configured, a call ``meta`` said nothing about is kept out too:
+    a comment in somebody's lead cannot be taken back.
+    """
+    if not config.planfix_lead_by_email_skip_tags:
+        return ""
+    values = meta_module.parse_meta(
+        _artifact_text("meta", artifacts, config, file_name), config.meta_entities
+    )
+    if "tags" not in values or not any(values.values()):
+        return "no-meta"
+    tags = values["tags"]
+    tags = {tags} if isinstance(tags, str) else set(tags)
+    return "skip-tag" if tags & set(config.planfix_lead_by_email_skip_tags) else ""
+
+
 def _lead_by_email(
     decision: booking_gate.BookingDecision,
     item: dict,
     file_id: str,
     file_name: str,
     folder_id: str,
+    artifacts: dict[str, str],
     config: Config,
 ) -> booking_gate.BookingDecision:
     """Turn an unbooked call into a match when Planfix knows the client's one lead."""
@@ -553,6 +572,8 @@ def _lead_by_email(
     # A later pass (preset backfill) keeps the lead the comment already went to.
     task_id, why = str(item.get("planfix_comment_task_id") or ""), ""
     if not task_id:
+        why = _meta_forbids_lead(artifacts, file_name, config)
+    if not task_id and not why:
         # Only this recording's own event: a neighbour's client must not get it.
         emails = _client_emails(item, file_name, folder_id, config, recording=file_name)
         if emails:
@@ -1495,9 +1516,6 @@ def process_item(
         booking_decision = booking_gate.resolve(
             file_info, folder_id, config, meeting_start=item.get("meeting_start")
         )
-    booking_decision = _lead_by_email(
-        booking_decision, item, file_id, file_name, folder_id, config
-    )
 
     provider = _processing_provider(config, needs_txt=needs_txt)
     processing_mode = _processing_mode(needs_mp3=needs_mp3, needs_txt=needs_txt)
@@ -1632,11 +1650,6 @@ def process_item(
                     local_artifact_paths=_local_artifact_paths(item),
                     only_presets=reprocess_presets,
                 )
-                meta_document = _try_write_call_documents(
-                    service, file_id, file_name, folder_id, container_id, text, artifacts,
-                    config, tmp_dir, item=item, booking_decision=booking_decision,
-                    participants=participant_names,
-                )
             elif needs_presets:
                 # The transcript already exists on Drive; re-feed it to produce the
                 # still-missing presets (a failed earlier preset or a newly added
@@ -1670,10 +1683,18 @@ def process_item(
                     local_artifact_paths=_local_artifact_paths(item),
                     only_presets=reprocess_presets,
                 )
+                participant_names = speaker_names
+
+            if needs_txt or needs_presets:
+                # After the presets, so ``meta``'s tags can hold a call back from a
+                # lead; before the document, which records the task id.
+                booking_decision = _lead_by_email(
+                    booking_decision, item, file_id, file_name, folder_id, artifacts, config
+                )
                 meta_document = _try_write_call_documents(
                     service, file_id, file_name, folder_id, container_id, text, artifacts,
                     config, tmp_dir, item=item, booking_decision=booking_decision,
-                    participants=speaker_names,
+                    participants=participant_names,
                 )
     except Exception as exc:
         error = exc

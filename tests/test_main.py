@@ -6877,7 +6877,7 @@ def test_no_lead_search_without_every_condition(
     find = mocker.patch("src.main.planfix.find_lead_task")
 
     result = main._lead_by_email(
-        decision, {"meeting_start": _CALL_START}, "fid", "rec.mp4", "folderX",
+        decision, {"meeting_start": _CALL_START}, "fid", "rec.mp4", "folderX", {},
         _lead_config(tmp_path, **overrides),
     )
 
@@ -6892,7 +6892,7 @@ def test_a_failed_lead_search_writes_nothing_and_logs_no_email(mocker, tmp_path,
     with caplog.at_level("INFO"):
         result = main._lead_by_email(
             UNMATCHED_DECISION, {"meeting_start": _CALL_START}, "fid9", "Ivan.mp4",
-            "folderX", _lead_config(tmp_path),
+            "folderX", {}, _lead_config(tmp_path),
         )
 
     assert result == UNMATCHED_DECISION
@@ -6907,7 +6907,7 @@ def test_a_call_without_an_email_says_so_in_the_log(mocker, tmp_path, caplog):
     with caplog.at_level("INFO"):
         main._lead_by_email(
             UNMATCHED_DECISION, {"meeting_start": _CALL_START}, "fid9", "Ivan.mp4",
-            "folderX", _lead_config(tmp_path),
+            "folderX", {}, _lead_config(tmp_path),
         )
 
     assert "no-client-email" in caplog.text and "fid9" in caplog.text
@@ -6922,8 +6922,76 @@ def test_a_call_already_commented_keeps_its_lead_without_a_new_search(mocker, tm
     result = main._lead_by_email(
         UNMATCHED_DECISION,
         {"meeting_start": _CALL_START, "planfix_comment_task_id": "900001"},
-        "fid", "rec.mp4", "folderX", _lead_config(tmp_path),
+        "fid", "rec.mp4", "folderX", {}, _lead_config(tmp_path),
     )
 
     assert (result.task_id, result.is_matched, result.is_booked) == ("900001", True, False)
     find.assert_not_called()
+
+
+def _run_unbooked(mocker, tmp_path, config, item=None, **run):
+    """One unbooked call through process_item; returns the lead search and comment mocks."""
+    _mock_successful_run(mocker, tmp_path, **run)
+    mocker.patch("src.main._client_emails", return_value=["client@example.com"])
+    find = mocker.patch("src.main.planfix.find_lead_task", return_value=("900001", ""))
+    comment = mocker.patch("src.main.planfix.send_comment", return_value=True)
+    mocker.patch("src.main.notify.send_message", return_value=True)
+    mocker.patch("src.main.drive.set_file_app_properties")
+    main.process_item(
+        MagicMock(),
+        {**(item or _item("fid", "video.mp4")), "meeting_start": _CALL_START},
+        "folderX",
+        config,
+        booking_decision=UNMATCHED_DECISION,
+    )
+    return find, comment
+
+
+@pytest.mark.parametrize(
+    "meta_text, why",
+    [(_META_ARTIFACT, "skip-tag"), ("", "no-meta"), ("not a meta block", "no-meta")],
+)
+def test_a_skip_tag_or_no_meta_keeps_the_call_out_of_any_lead(
+    mocker, tmp_path, caplog, meta_text, why
+):
+    config = _lead_config(tmp_path, planfix_lead_by_email_skip_tags=("O-1",))
+
+    with caplog.at_level("INFO"):
+        find, comment = _run_unbooked(mocker, tmp_path, config, meta_text=meta_text)
+
+    find.assert_not_called()
+    comment.assert_not_called()
+    assert f"for file fid: {why}" in caplog.text
+
+
+def test_a_call_without_a_skip_tag_is_commented(mocker, tmp_path):
+    config = _lead_config(tmp_path, planfix_lead_by_email_skip_tags=("internal",))
+
+    _, comment = _run_unbooked(mocker, tmp_path, config)
+
+    assert comment.call_args.kwargs["task_id"] == "900001"
+
+
+def test_a_preset_only_pass_searches_without_transcribing_again(mocker, tmp_path):
+    config = _lead_config(tmp_path, planfix_lead_by_email_skip_tags=("internal",))
+    mocker.patch("src.main.drive.download_text", return_value="Speaker 1: hi")
+    item = {**_item("fid", "video.mp4", has_mp3=True, has_txt=True), "txt_id": "t1"}
+
+    find, comment = _run_unbooked(mocker, tmp_path, config, item=item)
+
+    main.transcribe_file.assert_not_called()
+    find.assert_called_once()
+    comment.assert_called_once()
+
+
+def test_a_failed_meta_preset_comments_nothing(mocker, tmp_path):
+    config = _lead_config(tmp_path, planfix_lead_by_email_skip_tags=("internal",))
+    mocker.patch("src.main._run_preset_stage", side_effect=RuntimeError("meta failed"))
+    comment = mocker.patch("src.main.planfix.send_comment")
+    find = mocker.patch("src.main.planfix.find_lead_task")
+
+    with pytest.raises(RuntimeError):
+        _run_unbooked(mocker, tmp_path, config)
+
+    find.assert_not_called()
+    comment.assert_not_called()
