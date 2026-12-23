@@ -1,5 +1,5 @@
 from dataclasses import replace
-from datetime import date
+from datetime import date, datetime, timezone
 from unittest.mock import MagicMock
 
 import pytest
@@ -236,6 +236,60 @@ def test_summary_survives_odd_meta_files(older, newer, row, tmp_path, caplog):
     assert "Client Person" not in caplog.text
     if not row[0]:
         assert "no date [file_id=v1]" in caplog.text
+
+
+@pytest.mark.parametrize("today", [date(2027, 1, 4), date(2027, 1, 10)])
+def test_last_week_is_monday_to_sunday_across_the_year_boundary(today):
+    assert cli.last_week(today) == (date(2026, 12, 28), date(2027, 1, 3))
+
+
+@pytest.mark.parametrize(
+    ("chat", "delivered", "error"),
+    [("42", True, None), ("42", False, "send failed"), ("-10042", True, "private chat"),
+     ("@team", True, "private chat"), ("", True, "private chat")],
+)
+def test_summary_goes_to_a_private_telegram_chat_only(chat, delivered, error, tmp_path, monkeypatch):
+    config = replace(_config(tmp_path), telegram_bot_token="t", telegram_chat_id=chat)
+    monkeypatch.setattr(cli, "load_config", lambda **_: config)
+    send = MagicMock(return_value=delivered)
+    monkeypatch.setattr(cli.notify, "send_message", send)
+    argv = ["summary", "--last-week", "--telegram", "--output", str(tmp_path / "report.md")]
+
+    if error:
+        with pytest.raises(SystemExit, match=error):
+            cli.main(argv)
+    else:
+        cli.main(argv)
+
+    if error == "private chat":
+        send.assert_not_called()
+        return
+    since, until = cli.last_week(datetime.now(timezone.utc).date())
+    text = send.call_args.args[0]
+    assert text.startswith(
+        f"Сводка созвонов {since} - {until}. Баллы не сверены с оценками Андрея, "
+        "сравнивать по ним менеджеров рано.\n\n- Созвонов всего: 0"
+    )
+    assert send.call_args.kwargs["chat_id"] == "42"
+
+
+def test_summary_sends_an_explicit_period_to_telegram(tmp_path, monkeypatch):
+    config = replace(_config(tmp_path), telegram_bot_token="t", telegram_chat_id="42")
+    monkeypatch.setattr(cli, "load_config", lambda **_: config)
+    send = MagicMock(return_value=True)
+    monkeypatch.setattr(cli.notify, "send_message", send)
+
+    cli.main(["summary", "--since", "2026-12-16", "--until", "2026-12-22", "--telegram",
+              "--output", str(tmp_path / "report.md")])
+
+    assert send.call_args.args[0].startswith("Сводка созвонов 2026-12-16 - 2026-12-22. ")
+
+
+@pytest.mark.parametrize("argv", [[], ["--since", "2026-12-16"], ["--last-week", "--until", "2026-12-22"]])
+def test_summary_needs_one_complete_period(argv, tmp_path, monkeypatch):
+    monkeypatch.setattr(cli, "load_config", lambda **_: _config(tmp_path))
+    with pytest.raises(SystemExit, match="--last-week"):
+        cli.main(["summary", *argv])
 
 
 def test_optional_preset_runs_with_a_short_leash(monkeypatch):

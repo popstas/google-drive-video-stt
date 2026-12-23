@@ -5,12 +5,14 @@
 
 ### Features
 
+- Send the weekly calls summary to a private Telegram chat
 - Score sales calls and summarise them for a period
 - Match an unbooked call to its lead by the client's email
 - List call participants, host first, after the duration
 
 ### Bug Fixes
 
+- Link in Telegram only what the current run knows
 - Keep what a reprocess cannot know again in .meta.yml and .stt
 - Keep a hung optional preset and odd meta files from blocking
 - Read the score block when the model drops its fence
