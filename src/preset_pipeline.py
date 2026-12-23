@@ -294,8 +294,12 @@ def run_presets(
                 try:
                     results[name] = fut.result()
                 except Exception as exc:  # noqa: BLE001 - record, keep others running
-                    logger.warning("Preset %s failed: %s", name, exc)
-                    results[name] = PresetResult(name=name, error=str(exc))
+                    if preset_map[name].optional:
+                        # The caller logs it: type only, the text may quote the call.
+                        results[name] = PresetResult(name=name, error=type(exc).__name__)
+                    else:
+                        logger.warning("Preset %s failed: %s", name, exc)
+                        results[name] = PresetResult(name=name, error=str(exc))
             schedule()
 
     return results

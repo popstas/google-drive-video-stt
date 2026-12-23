@@ -1528,6 +1528,9 @@ room for about seven chat ids per folder; a config listing more is a startup err
 `gdstt telegram sent [--limit N]` lists the recordings a summary reached, newest first,
 with the chats each one went to; `gdstt doctor` shows every folder's chats.
 
+`gdstt summary --since D --until D [--output F]` writes a Markdown summary of the calls in a
+period (and their scores, see [Call scores](docs/config-guide.md#call-scores-and-the-weekly-summary)).
+
 ## Project layout
 
 ```

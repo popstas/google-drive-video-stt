@@ -24,6 +24,7 @@ from src import (
     change_cursor,
     delegation,
     drive,
+    evaluation,
     meet_api,
     meet_mark,
     meet_transcript as meet_transcript_module,
@@ -382,13 +383,21 @@ def _run_preset_stage(
     for name in ordered_names:
         result = results.get(name)
         if result is None or not result.ok:
+            if result is not None and preset_by_name[name].optional:
+                logger.warning(
+                    "Optional preset %s failed [file_id=%s]: %s",
+                    name,
+                    source_file_id,
+                    result.error,
+                )
             continue
         if not result.text.strip():
             # Blank output writes no artifact (by design — a blank doc is worthless),
             # so the preset stays "missing" and the file is re-selected next cycle.
             # Record it: the webhook must not treat this pass as the file's completion
             # and re-POST the transcript on every cycle from here on.
-            unproduced.add(name)
+            if not preset_by_name[name].optional:
+                unproduced.add(name)
             logger.warning(
                 "Preset %s returned empty output for %s; no artifact written",
                 name,
@@ -408,8 +417,15 @@ def _run_preset_stage(
             config,
             existing_id=artifact_ids.get(name),
         )
+        if name == evaluation.PRESET:
+            # Parsed here only to put a malformed answer into the log.
+            evaluation.scores_or_none(
+                result.text, config.evaluation_criteria, source_file_id
+            )
 
-    aggregated = preset_pipeline.aggregate_error(results)
+    aggregated = preset_pipeline.aggregate_error(
+        {n: r for n, r in results.items() if not preset_by_name[n].optional}
+    )
     if aggregated:
         raise RuntimeError(aggregated)
 
@@ -747,7 +763,8 @@ def _needs_preset_reprocess(item: dict, config: Config, *, needs_txt: bool) -> b
         return False
     if not _has_existing_transcript(item):
         return False
-    return bool(_missing_preset_names(item, config))
+    optional = {preset.name for preset in config.presets if preset.optional}
+    return any(name not in optional for name in _missing_preset_names(item, config))
 
 
 def _apply_local_output_state(items: list[dict], config: Config) -> list[dict]:
@@ -992,6 +1009,8 @@ def _webhook_payload(
     """
     employee = config.folder_by_id(folder_id)
     payload_artifacts: dict[str, object] = dict(artifacts)
+    # Scores stay on this host: no receiver outside it gets them.
+    payload_artifacts.pop(evaluation.PRESET, None)
     meta_text = artifacts.get("meta")
     if meta_text is not None:
         parsed = meta_module.parse_meta(meta_text, config.meta_entities)
@@ -1225,6 +1244,7 @@ def _planfix_description(
     meta_document: dict[str, object] | None = None,
     meta_fields: tuple[str, ...] = (),
     meta_entities: tuple[meta_entity.MetaEntity, ...] = (),
+    extra_section: str = "",
 ) -> str:
     """Concatenate the meta header and the configured preset artifacts into one body.
 
@@ -1265,6 +1285,8 @@ def _planfix_description(
             # heading brings is harmless -- the converter collapses them.
             blocks.append(planfix_html.SECTION_BREAK)
         blocks.append(section)
+    if extra_section:
+        blocks += [planfix_html.SECTION_BREAK, extra_section]
     return planfix_html.markdown_to_html("\n\n".join(blocks))
 
 
@@ -1297,12 +1319,21 @@ def _send_planfix_comment(
         logger.debug("Planfix comment already sent for %s, skipping", file_id)
         return
 
+    mp4_name = item.get("file", {}).get("name", "")
+    scores = ""
+    if config.evaluation_planfix_comment:
+        scores = evaluation.comment_section(
+            _artifact_text(evaluation.PRESET, artifacts, config, mp4_name),
+            config.evaluation_criteria,
+            file_id,
+        )
     description = _planfix_description(
-        _summary_artifacts(artifacts, config, item.get("file", {}).get("name", "")),
+        _summary_artifacts(artifacts, config, mp4_name),
         config.planfix_presets,
         meta_document,
         config.planfix_meta_fields,
         meta_entities=config.meta_entities,
+        extra_section=scores,
     )
     if not description:
         logger.warning(

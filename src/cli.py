@@ -5,7 +5,7 @@ import json
 import logging
 import re
 import sys
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import TextIO
 
@@ -16,6 +16,7 @@ from src import (
     change_cursor,
     delegation,
     drive,
+    evaluation,
     meet_api,
     meet_mark,
     meta_doc,
@@ -934,6 +935,27 @@ def cmd_telegram_sent(args: argparse.Namespace) -> None:
     )
 
 
+def cmd_summary(args: argparse.Namespace) -> None:
+    """Write the calls summary for a period to a Markdown file. Sends nothing."""
+    config = load_config(config_path=args.config, validate_providers=False)
+    if config.output_dir is None:
+        raise SystemExit("summary reads local meta files: set output.target=folder")
+    preset = next((p for p in config.presets if p.name == evaluation.PRESET), None)
+    report = evaluation.summary(
+        config.output_dir,
+        args.since,
+        args.until,
+        criteria=config.evaluation_criteria,
+        suffix=preset.artifact_suffix if preset else f".{evaluation.PRESET}.md",
+        internal_tags=config.planfix_lead_by_email_skip_tags,
+        non_lead_tasks={rule.task_id for rule in config.call_booking_name_rules},
+        folder_names={f.email.lower(): f.name for f in config.folders if f.email},
+    )
+    path = Path(args.output or f"Сводка созвонов {args.since} - {args.until}.md")
+    path.write_text(report, encoding="utf-8")
+    print(path)
+
+
 def cmd_bookings_restore_dates(args: argparse.Namespace) -> None:
     """Restore modifiedTime on recordings whose date the unmatched mark moved.
 
@@ -1570,6 +1592,16 @@ def build_parser() -> argparse.ArgumentParser:
         help="How many of the newest to print; 0 for all (default: 20)",
     )
     p_telegram_sent.set_defaults(func=cmd_telegram_sent)
+
+    p_summary = sub.add_parser(
+        "summary", help="Write a calls summary for a period to a Markdown file"
+    )
+    for flag in ("--since", "--until"):
+        p_summary.add_argument(
+            flag, type=date.fromisoformat, required=True, help="YYYY-MM-DD, inclusive"
+        )
+    p_summary.add_argument("--output", help="Report path (default: in the current dir)")
+    p_summary.set_defaults(func=cmd_summary)
 
     p_bookings = sub.add_parser(
         "bookings",
