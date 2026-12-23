@@ -164,6 +164,9 @@ class Preset:
     artifact_suffix: str = ""
     enabled: bool = True
     prompt_file: str | None = None
+    # An optional preset never holds a recording back: its failure is a warning,
+    # and a missing artifact alone does not make the recording pending.
+    optional: bool = False
 
     def __post_init__(self) -> None:
         if not self.name:
@@ -291,6 +294,7 @@ def _build_preset(name: str, raw: Mapping, base: Preset | None) -> Preset:
             artifact_suffix=suffix or default_artifact_suffix(name),
             enabled=_bool(raw.get("enabled"), default=True),
             prompt_file=prompt_file,
+            optional=_bool(raw.get("optional"), default=False),
         )
 
     overrides: dict[str, object] = {}
@@ -304,6 +308,8 @@ def _build_preset(name: str, raw: Mapping, base: Preset | None) -> Preset:
         # the user's file). Clear the inherited text so config.py resolves the file.
         if prompt_file_value is not None and "instructions" not in raw:
             overrides["instructions"] = ""
+    if "optional" in raw:
+        overrides["optional"] = _bool(raw.get("optional"), default=False)
     if "depends_on" in raw:
         overrides["depends_on"] = _depends_on(raw.get("depends_on"))
     if "model" in raw:
@@ -364,6 +370,11 @@ def validate_dag(presets: Mapping[str, Preset] | Iterable[Preset]) -> None:
             if dep not in preset_map:
                 raise ValueError(
                     f"preset {preset.name!r} depends on unknown or disabled "
+                    f"preset {dep!r}"
+                )
+            if preset_map[dep].optional and not preset.optional:
+                raise ValueError(
+                    f"required preset {preset.name!r} cannot depend on optional "
                     f"preset {dep!r}"
                 )
 

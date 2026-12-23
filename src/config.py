@@ -12,7 +12,7 @@ from urllib.parse import urlparse
 
 import yaml
 
-from src import meta_entity
+from src import evaluation, meta_entity
 from src.presets import (
     BUILTIN_PRESETS,
     PACKAGED_PROMPT_ASSETS,
@@ -268,6 +268,10 @@ class Config:
     planfix_lead_by_email_since: str = ""
     # ``meta`` tags that keep such a call out of any lead (internal meetings).
     planfix_lead_by_email_skip_tags: tuple[str, ...] = ()
+    # Call scoring: what the ``evaluation`` preset is checked against, and whether
+    # the short scores also go into the CRM comment (never into Telegram).
+    evaluation_criteria: tuple[evaluation.Criterion, ...] = ()
+    evaluation_planfix_comment: bool = False
     presets: tuple[Preset, ...] = ()
     # Google OAuth is config-owned and inline-first. ``google_credentials``/
     # ``google_token`` hold inline mappings (the OAuth client JSON and the saved
@@ -1261,6 +1265,9 @@ def _config_from_yaml(
     openai_batch_wait = _yaml_bool(openai.get("batch_wait"), default=True)
     openai_max_parallel = _parse_max_parallel(openai.get("max_parallel"), default=4)
     presets = _resolve_presets(config_presets, config_file, meta_entities)
+    scoring = _as_mapping(raw.get("evaluation"), "evaluation")
+    evaluation_criteria = evaluation.parse_criteria(scoring.get("criteria"))
+    evaluation_planfix_comment = _yaml_bool(scoring.get("planfix_comment"), default=False)
 
     deepgram_api_key = ""
     deepgram_model = _yaml_str(deepgram.get("model"), "nova-3") or "nova-3"
@@ -1313,6 +1320,12 @@ def _config_from_yaml(
             "target=drive already writes to Drive"
         )
     stt_presets = _parse_stt_presets(output.get("stt_presets"))
+    if evaluation.PRESET in (*planfix_presets, *stt_presets):
+        # Both reach managers: planfix.presets feeds Telegram, stt.presets Drive.
+        raise ValueError(
+            "the evaluation preset cannot be listed in planfix.presets or "
+            "output.stt_presets; use evaluation.planfix_comment"
+        )
 
     if run_discovery not in DISCOVERY_MODES:
         raise ValueError(
@@ -1380,6 +1393,19 @@ def _config_from_yaml(
                 explicit=deepgram_keyterms_explicit,
             )
 
+    if any(
+        p.name == evaluation.PRESET
+        and (output_target != "folder" or p.artifact_suffix == ".stt")
+        for p in presets
+    ):
+        # Folder mode publishes only `.stt` to Drive, so the scores stay local.
+        raise ValueError(
+            "the evaluation preset needs output.target=folder and a suffix "
+            "other than .stt"
+        )
+    if not evaluation_criteria and any(p.name == evaluation.PRESET for p in presets):
+        # Without them no answer is ever scored, silently.
+        raise ValueError("the evaluation preset needs evaluation.criteria")
     return Config(
         folders=folders,
         poll_interval=poll_interval,
@@ -1419,6 +1445,8 @@ def _config_from_yaml(
         meta_entities=meta_entities,
         webhook_url=webhook_url,
         webhook_token=webhook_token,
+        evaluation_criteria=evaluation_criteria,
+        evaluation_planfix_comment=evaluation_planfix_comment,
         call_booking_enabled=call_booking_enabled,
         call_booking_listen_host=call_booking_listen_host,
         call_booking_listen_port=call_booking_listen_port,
@@ -1507,6 +1535,8 @@ def _preset_to_yaml_entry(preset: Preset) -> dict:
         entry["reasoning_effort"] = preset.reasoning_effort
     if preset.batch is not None:
         entry["batch"] = preset.batch
+    if preset.optional:
+        entry["optional"] = True
     # batch_wait is omitted unless explicitly set so the generated YAML stays a thin
     # pointer that inherits the global openai.batch_wait default.
     if preset.batch_wait is not None:
@@ -1756,6 +1786,7 @@ def _default_config_dict(
             # replaced by the booking's calendly_event_uuid.
             "calendly_url": "",
         },
+        "evaluation": {"planfix_comment": False, "criteria": []},
         # Seeded empty: a blank url disables the Planfix comment.
         "planfix": {
             "create_comment_url": "",
@@ -1982,6 +2013,10 @@ def _config_to_yaml_dict(config: Config, config_file: Path | None = None) -> dic
         # planfix.presets/create_comment_url/token were previously absent from this
         # serializer too (a whole-Config rewrite silently dropped them); meta_fields is
         # added alongside them here rather than as an isolated partial block.
+        "evaluation": {
+            "planfix_comment": config.evaluation_planfix_comment,
+            "criteria": [vars(c).copy() for c in config.evaluation_criteria],
+        },
         "planfix": {
             "create_comment_url": config.planfix_create_comment_url,
             "token": config.planfix_token,

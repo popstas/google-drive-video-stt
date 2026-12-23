@@ -503,6 +503,11 @@ granted ones); a missing scope raises `AuthError` telling you to re-auth. Adding
   nothing in Telegram: no calendly chat, no task link, and
   `ignore_telegram_when_planfix` does not apply. The date is what keeps a preset
   backfill from commenting old calls into leads.
+- A preset with `optional: true` (call scoring, `src/evaluation.py`) never holds a
+  recording back: its failure is a warning, blank output is not `unproduced`, and its
+  missing artifact alone does not make a record pending. The `evaluation` output stays
+  local: folder target only, never in Telegram, `.stt` or the webhook; the CRM comment
+  takes the scores only under `evaluation.planfix_comment`.
 - `booking_match=none` is written **only** while `booking_server.is_running()`. If
   the receiver never bound its port, every recording looks unmatched, and marking
   them would silently retire the whole backlog; with the receiver down the loop skips

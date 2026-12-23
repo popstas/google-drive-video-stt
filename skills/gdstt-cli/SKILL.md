@@ -2,7 +2,7 @@
 name: gdstt-cli
 description: Используй при работе с google-drive-video-stt через gdstt - расшифровка записи с Google Drive или локального аудио через Deepgram, обработка самого свежего mp4 в папке, переразметка диаризованных спикеров и построение транскрипта с именами спикеров плюс документа Keypoints (Задачи / Тезисы / Открытые вопросы).
 license: MIT
-version: 2.14.0
+version: 2.15.0
 last_updated: 2026-12-23
 ---
 
@@ -260,13 +260,13 @@ Meet называет созвон сразу после конца, файл п
   которым его сдвинула простановка `booking_match`, обратно на `createdTime`: запись
   метки Drive считает редактированием и ломает сортировку по дате. Сначала `--dry-run`.
 
-### `planfix sent` / `telegram sent`
+### `planfix sent` / `telegram sent` / `summary`
 
-`gdstt planfix sent [--limit N]` - записи с ушедшим комментарием; `gdstt telegram sent
-[--limit N]` - со сводкой хоть в одном чате. Блок на запись, новые сверху (`--limit 0` -
-все): время, менеджер, задача (`planfix.task_url`) или чаты, ссылка на подпапку звонка
-(иначе на видео), имя. Маркеры `planfix_comment_task_id` / `telegram_sent_chat_id` пишутся
+`gdstt planfix sent [--limit N]` - записи с ушедшим комментарием; `gdstt telegram sent [--limit N]` - со сводкой хоть в одном чате. Блок на запись, новые сверху (`--limit 0` -
+все): время, менеджер, задача (`planfix.task_url`) или чаты, ссылка на подпапку звонка (иначе на видео), имя. Маркеры `planfix_comment_task_id` / `telegram_sent_chat_id` пишутся
 только после успешной отправки - журнал отправленного, не броней. Только чтение.
+`gdstt summary --since D --until D [--output F]` - сводка созвонов и оценок в файл Markdown из
+локальных `.meta.yml`; оценки - пресет `evaluation` (`optional: true`) и секция `evaluation:`.
 
 ### `doctor [--drive]`
 

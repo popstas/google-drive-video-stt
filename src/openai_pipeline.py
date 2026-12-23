@@ -185,6 +185,8 @@ class OpenAIPipeline:
         poll_interval: float = 5.0,
         batch_timeout: float = 86400.0,
         reasoning_effort: str = "",
+        timeout: float | None = None,
+        max_retries: int | None = None,
     ) -> None:
         if not api_key:
             raise STTError(
@@ -197,6 +199,12 @@ class OpenAIPipeline:
         self._poll_interval = poll_interval
         self._batch_timeout = batch_timeout
         self._reasoning_effort = reasoning_effort
+        # None keeps the client's own defaults (600s, 2 retries).
+        self._client_limits = {
+            key: value
+            for key, value in (("timeout", timeout), ("max_retries", max_retries))
+            if value is not None
+        }
         self._client = None
         self.last_usage: dict[str, int] = {}
 
@@ -210,7 +218,7 @@ class OpenAIPipeline:
                 "openai package not installed; install with `uv add openai`"
             ) from exc
 
-        kwargs: dict = {"api_key": self._api_key}
+        kwargs: dict = {"api_key": self._api_key, **self._client_limits}
         if self._proxy_url:
             try:
                 import httpx

@@ -203,6 +203,35 @@ A recording is matched to a booking by manager and start time, within
 recording's name; measured across 100 real calls, the two differ by a median of 0.2
 minutes and never by more than 8, so switching the source changes no match.
 
+### Call scores and the weekly summary
+
+A preset named `evaluation` scores a sales call against criteria that live only in your
+config. Its prompt must answer with a leading `yaml` block (`scored: true` and `scores:`
+with every key, integers; or `scored: false` and `reason:`) and end with a
+`## Главный совет` heading. Anything else leaves the call unscored, with a log line.
+
+```yaml
+presets:
+  evaluation:
+    prompt_file: prompts/evaluation.md
+    depends_on: [transcript-cleanup, meta]
+    optional: true          # a failure never holds the recording or its delivery back
+evaluation:
+  planfix_comment: false    # true adds total, per-criterion scores and advice
+  criteria:
+    - {key: opening, title: Opening, max: 2}
+```
+
+An `optional` preset runs with new recordings; a missing one does not make an old recording
+pending (`gdstt reprocess` runs it on demand, and so does a cycle the recording came back to
+for another reason), and no required preset may depend on it. The scores stay on the host:
+`evaluation` needs `output.target: folder`, is refused in `planfix.presets` (they feed
+Telegram) and `output.stt_presets` (Drive), and is left out of the webhook.
+`gdstt summary --since 2026-12-16 --until 2026-12-22` writes counts and mean scores per
+manager to a Markdown file and sends nothing. The period's boundaries are UTC dates, and a
+call is internal when its `meta` tags include one of `planfix.lead_by_email_skip_tags`.
+`gdstt reprocess` of an old recording that has no sent marker may also send its keypoints.
+
 ## 6. Two settings that mislead
 
 **`output.also_drive` publishes one document, not four.** It adds a single `.stt`
