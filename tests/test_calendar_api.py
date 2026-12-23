@@ -110,3 +110,46 @@ def test_an_event_with_outsiders_beats_an_internal_one_at_the_same_time():
     sync = _event(minutes=0, attendees=[{"email": "kate@expertizeme.org"}])
     client = _event(minutes=5, attendees=[{"email": "client@gmail.com"}])
     assert _emails([sync, client]) == ["client@gmail.com"]
+
+
+# --- the event a recording is named after (what a CRM write may rely on) -------------
+
+RECORDING = "Alpha / Kate - 2026/09/22 13:00 GMT+03:00 - Recording"
+
+
+def _own_emails(*events, recording=RECORDING):
+    return calendar_api.client_emails(
+        _service(list(events)), start=START, own_domains=OWN, window_minutes=30,
+        recording=recording,
+    )
+
+
+def _meeting(summary, *emails, minutes=0):
+    return _event(minutes, [{"email": e} for e in emails], summary=summary)
+
+
+def test_an_internal_call_next_to_a_client_one_takes_nobody():
+    standup = _meeting("Alpha / Kate", "bob@expertizeme.org")
+    client = _meeting("Client call", "client@example.com", minutes=30)
+    assert _own_emails(standup, client) == []
+
+
+def test_a_call_the_client_was_not_invited_to_does_not_take_the_neighbours_client():
+    other = _meeting("Other client", "other@example.com")
+    assert _own_emails(other) == []
+
+
+def test_of_two_client_calls_only_the_recorded_one_counts():
+    ours = _meeting("alpha kate", "ours@example.com", minutes=30)
+    other = _meeting("Beta / Kate", "other@example.com")
+    assert _own_emails(other, ours) == ["ours@example.com"]
+
+
+def test_same_named_events_with_different_guests_take_nobody():
+    first = _meeting("Alpha / Kate", "one@example.com")
+    second = _meeting("Alpha / Kate", "two@example.com", minutes=30)
+    assert _own_emails(first, second) == []
+
+
+def test_a_recording_without_a_time_in_its_name_names_no_event():
+    assert _own_emails(_meeting("", "client@example.com"), recording="rec.mp4") == []

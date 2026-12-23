@@ -485,7 +485,9 @@ def _summary_artifacts(artifacts: dict[str, str], config: Config, mp4_name: str)
 _CALENDAR_WINDOW_MINUTES = 30
 
 
-def _client_emails(item: dict, file_name: str, folder_id: str, config: Config) -> list[str]:
+def _client_emails(
+    item: dict, file_name: str, folder_id: str, config: Config, *, recording: str | None = None
+) -> list[str]:
     """The call's invited outsiders, from the employee's calendar; ``[]`` on any doubt.
 
     A nicety, not a requirement: a missing scope or a calendar outage is a warning and
@@ -512,6 +514,7 @@ def _client_emails(item: dict, file_name: str, folder_id: str, config: Config) -
             start=start,
             own_domains=own_domains,
             window_minutes=_CALENDAR_WINDOW_MINUTES,
+            recording=recording,
         )
     except (AuthError, HttpError) as exc:
         # These carry what to fix: the scope and client id to authorize, or the API to
@@ -550,15 +553,17 @@ def _lead_by_email(
     # A later pass (preset backfill) keeps the lead the comment already went to.
     task_id, why = str(item.get("planfix_comment_task_id") or ""), ""
     if not task_id:
-        emails = _client_emails(item, file_name, folder_id, config)
-        if not emails:
-            return decision
-        task_id, why = planfix.find_lead_task(
-            comment_url=config.planfix_create_comment_url,
-            token=config.planfix_token,
-            proxy_url=config.proxy_url,
-            emails=emails,
-        )
+        # Only this recording's own event: a neighbour's client must not get it.
+        emails = _client_emails(item, file_name, folder_id, config, recording=file_name)
+        if emails:
+            task_id, why = planfix.find_lead_task(
+                comment_url=config.planfix_create_comment_url,
+                token=config.planfix_token,
+                proxy_url=config.proxy_url,
+                emails=emails,
+            )
+        else:
+            why = "no-client-email-in-its-event"
     if not task_id:
         logger.info("No lead by client email for file %s: %s", file_id, why)
         return decision

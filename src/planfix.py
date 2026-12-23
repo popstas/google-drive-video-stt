@@ -100,13 +100,20 @@ def find_lead_task(
             )
             response.raise_for_status()
             data = response.json()
+            if not isinstance(data, dict):
+                return "", "bad-answer"
             if data.get("error") or data.get("taskSearchError"):
                 return "", "search-error"
-            total = int(data.get("totalTasks") or 0)
+            found, total, task_id = (data.get(k) for k in ("found", "totalTasks", "taskId"))
+            # ``type``, not ``isinstance``: a bool is an int and must not pass as one.
+            if type(found) is not bool or type(total) is not int or type(task_id) is not int:
+                return "", "bad-answer"
+            if found and task_id <= 0:
+                return "", "bad-answer"
             if total > 1:
                 return "", "several-leads"
-            if data.get("found") and total == 1:
-                leads.add(int(data["taskId"]))
+            if found and total == 1:
+                leads.add(task_id)
         except Exception as exc:
             # The type only: a message can echo the request.
             return "", type(exc).__name__

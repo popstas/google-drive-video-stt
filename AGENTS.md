@@ -495,6 +495,8 @@ granted ones); a missing scope raises `AuthError` telling you to re-auth. Adding
 - `planfix.lead_by_email_since` turns an `unmatched` decision into `matched` with
   `reason="client-email"` when `planfix_search_lead_task` (beside
   `create_comment_url`) knows exactly one lead for the client's calendar addresses.
+  Those come only from the event named like the recording (`client_emails(...,
+  recording=)`): the nearest event in time is good enough to show, never to write on.
   It runs in `process_item`, after the gate. The match is not a booking and changes
   nothing in Telegram: no calendly chat, no task link, and
   `ignore_telegram_when_planfix` does not apply. The date is what keeps a preset

@@ -178,8 +178,10 @@ folders:
   folder's chats, and restart the service -- a running loop does not re-read the file.
 
 A call nobody booked can still reach its lead: set `planfix.lead_by_email_since:
-2026-12-24` (needs `calendar.client_emails: true` and `planfix.create_comment_url`).
-From that call time on, the client's calendar address is looked up with the
+2026-12-24` (needs `call_booking.enabled: true` -- with it off nothing is searched --
+`calendar.client_emails: true` and `planfix.create_comment_url`).
+From that call time on, the client's address in the calendar event named like the
+recording is looked up with the
 `planfix_search_lead_task` tool beside `create_comment_url`, and exactly one lead gets
 the comment; none, several or a failed search write nothing. Telegram is unaffected.
 With `call_booking.disable_recognition: true` a folder without a `telegram` chat skips

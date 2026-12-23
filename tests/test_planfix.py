@@ -131,6 +131,11 @@ def test_find_lead_asks_the_search_tool_beside_the_comment_tool(monkeypatch):
         (requests.Timeout("client0@example.com"),),
         (ONE_LEAD, {**ONE_LEAD, "taskId": 900002}),
         (ONE_LEAD, requests.Timeout()),
+        ({**ONE_LEAD, "found": "false"},),
+        ({**ONE_LEAD, "totalTasks": 1.9},),
+        ({**ONE_LEAD, "taskId": True},),
+        ({**ONE_LEAD, "taskId": 0},),
+        (["not", "an", "object"],),
     ],
 )
 def test_find_lead_gives_up_on_anything_but_exactly_one(monkeypatch, answers):

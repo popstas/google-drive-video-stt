@@ -5,6 +5,7 @@
 
 ### Features
 
+- Match an unbooked call to its lead by the client's email
 - List call participants, host first, after the duration
 
 ### Bug Fixes
