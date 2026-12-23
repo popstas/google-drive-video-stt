@@ -78,6 +78,12 @@ def _zone_offset(zone: str) -> timedelta | None:
     return timedelta(minutes=named)
 
 
+def meeting_title(drive_name: str) -> str:
+    """What Meet put before the timestamp -- the event's title; ``""`` without one."""
+    match = _MEETING_TIME_RE.search(drive_name)
+    return drive_name[: match.start()] if match else ""
+
+
 def parse_meeting_start(drive_name: str) -> datetime | None:
     """Return the meeting's start time in UTC, or ``None`` when the name has none.
 

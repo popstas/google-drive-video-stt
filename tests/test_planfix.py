@@ -1,6 +1,7 @@
 import logging
 from unittest.mock import MagicMock
 
+import pytest
 import requests
 
 from src import planfix
@@ -88,3 +89,63 @@ def test_proxy_is_used_when_set(monkeypatch):
 
     _, kwargs = post.call_args
     assert kwargs["proxies"] == {"http": "http://proxy:3128", "https": "http://proxy:3128"}
+
+
+# --- lead search by the client's email ---------------------------------------------
+
+SEARCH_URL = "https://bot.example.com/agent/leads/tool/planfix_search_lead_task"
+ONE_LEAD = {"taskId": 900001, "totalTasks": 1, "found": True}
+NO_LEAD = {"taskId": 0, "totalTasks": 0, "found": False}
+
+
+def _search(monkeypatch, *answers):
+    responses = [
+        answer if isinstance(answer, Exception) else MagicMock(json=MagicMock(return_value=answer))
+        for answer in answers
+    ]
+    post = MagicMock(side_effect=responses)
+    monkeypatch.setattr(planfix.requests, "post", post)
+    emails = [f"client{i}@example.com" for i in range(len(answers))]
+    result = planfix.find_lead_task(comment_url=URL, token="planfix-secret", emails=emails)
+    return result, post
+
+
+def test_find_lead_asks_the_search_tool_beside_the_comment_tool(monkeypatch):
+    result, post = _search(monkeypatch, ONE_LEAD)
+
+    assert result == ("900001", "")
+    args, kwargs = post.call_args
+    assert args[0] == SEARCH_URL
+    assert kwargs["json"] == {"email": "client0@example.com"}
+    assert kwargs["headers"] == {"Authorization": "Bearer planfix-secret"}
+    assert kwargs["timeout"] > 10
+
+
+@pytest.mark.parametrize(
+    "answers",
+    [
+        (NO_LEAD,),
+        ({"taskId": 900001, "totalTasks": 2, "found": True},),
+        ({**ONE_LEAD, "error": "boom"},),
+        ({**NO_LEAD, "taskSearchError": "boom"},),
+        (requests.Timeout("client0@example.com"),),
+        (ONE_LEAD, {**ONE_LEAD, "taskId": 900002}),
+        (ONE_LEAD, requests.Timeout()),
+        ({**ONE_LEAD, "found": "false"},),
+        ({**ONE_LEAD, "totalTasks": 1.9},),
+        ({**ONE_LEAD, "taskId": True},),
+        ({**ONE_LEAD, "taskId": 0},),
+        (["not", "an", "object"],),
+    ],
+)
+def test_find_lead_gives_up_on_anything_but_exactly_one(monkeypatch, answers):
+    (task_id, why), _ = _search(monkeypatch, *answers)
+
+    assert task_id == ""
+    assert why and "example.com" not in why
+
+
+def test_find_lead_accepts_one_lead_agreed_by_every_address_that_has_one(monkeypatch):
+    result, _ = _search(monkeypatch, NO_LEAD, ONE_LEAD, ONE_LEAD)
+
+    assert result == ("900001", "")

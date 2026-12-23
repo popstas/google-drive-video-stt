@@ -485,7 +485,9 @@ def _summary_artifacts(artifacts: dict[str, str], config: Config, mp4_name: str)
 _CALENDAR_WINDOW_MINUTES = 30
 
 
-def _client_emails(item: dict, file_name: str, folder_id: str, config: Config) -> list[str]:
+def _client_emails(
+    item: dict, file_name: str, folder_id: str, config: Config, *, recording: str | None = None
+) -> list[str]:
     """The call's invited outsiders, from the employee's calendar; ``[]`` on any doubt.
 
     A nicety, not a requirement: a missing scope or a calendar outage is a warning and
@@ -512,6 +514,7 @@ def _client_emails(item: dict, file_name: str, folder_id: str, config: Config) -
             start=start,
             own_domains=own_domains,
             window_minutes=_CALENDAR_WINDOW_MINUTES,
+            recording=recording,
         )
     except (AuthError, HttpError) as exc:
         # These carry what to fix: the scope and client id to authorize, or the API to
@@ -523,6 +526,74 @@ def _client_emails(item: dict, file_name: str, folder_id: str, config: Config) -
             "Could not read the calendar invitees of %s: %s", file_name, type(exc).__name__
         )
         return []
+
+
+def _meta_forbids_lead(artifacts: dict[str, str], file_name: str, config: Config) -> str:
+    """Why this call's tags keep it out of any lead, or ``""``.
+
+    Read off the raw reply: the parsed values have silently lost whatever is outside
+    the allow-list, another case or another key. A false hit only costs a comment; a
+    comment in somebody's lead cannot be taken back, so no tags at all keeps it out.
+    """
+    skip = config.planfix_lead_by_email_skip_tags
+    if not skip:
+        return ""
+    text = _artifact_text("meta", artifacts, config, file_name)
+    if any(tag.casefold() in text.casefold() for tag in skip):
+        return "skip-tag"
+    # A block that does not parse comes back all empty, whatever lines it has.
+    values = meta_module.parse_meta(text, config.meta_entities)
+    if not re.search(r"(?m)^tags[ \t]*:", text) or not any(values.values()):
+        return "no-meta"
+    return ""
+
+
+def _lead_by_email(
+    decision: booking_gate.BookingDecision,
+    item: dict,
+    file_id: str,
+    file_name: str,
+    folder_id: str,
+    artifacts: dict[str, str],
+    config: Config,
+) -> booking_gate.BookingDecision:
+    """Turn an unbooked call into a match when Planfix knows the client's one lead."""
+    since = parse_since(
+        config.planfix_lead_by_email_since, source="planfix.lead_by_email_since"
+    )
+    start = item.get("meeting_start") or parse_meeting_start(file_name)
+    if (
+        decision.state != booking_gate.UNMATCHED
+        or not config.planfix_create_comment_url
+        or since is None
+        or start is None
+        or start < since
+    ):
+        return decision
+
+    # A later pass (preset backfill) keeps the lead the comment already went to.
+    task_id, why = str(item.get("planfix_comment_task_id") or ""), ""
+    if not task_id:
+        why = _meta_forbids_lead(artifacts, file_name, config)
+    if not task_id and not why:
+        # Only this recording's own event: a neighbour's client must not get it.
+        emails = _client_emails(item, file_name, folder_id, config, recording=file_name)
+        if emails:
+            task_id, why = planfix.find_lead_task(
+                comment_url=config.planfix_create_comment_url,
+                token=config.planfix_token,
+                proxy_url=config.proxy_url,
+                emails=emails,
+            )
+        else:
+            why = "no-client-email-in-its-event"
+    if not task_id:
+        logger.info("No lead by client email for file %s: %s", file_id, why)
+        return decision
+    logger.info("Lead by client email for file %s: task %s", file_id, task_id)
+    return booking_gate.BookingDecision(
+        state=booking_gate.MATCHED, task_id=task_id, reason=booking_gate.CLIENT_EMAIL
+    )
 
 
 def _write_call_documents(
@@ -1298,6 +1369,8 @@ def _summary_chats(
         chats
         and config.planfix_ignore_telegram_when_planfix
         and booking_decision.is_matched
+        # A lead found by email adds a CRM comment and changes nothing in Telegram.
+        and booking_decision.reason != booking_gate.CLIENT_EMAIL
         and config.planfix_create_comment_url
     ):
         logger.debug(
@@ -1349,6 +1422,9 @@ def _send_telegram_summary(
         logger.debug("Telegram summary already sent for %s, skipping", file_id)
         return
 
+    if booking_decision.reason == booking_gate.CLIENT_EMAIL and meta_document:
+        # The chat reads as it did before the lead was found: no task link.
+        meta_document = {**meta_document, "planfix_task_id": "", "planfix_task_url": ""}
     text = _telegram_summary(
         _summary_artifacts(artifacts, config, name or ""),
         config.planfix_presets,
@@ -1576,11 +1652,6 @@ def process_item(
                     local_artifact_paths=_local_artifact_paths(item),
                     only_presets=reprocess_presets,
                 )
-                meta_document = _try_write_call_documents(
-                    service, file_id, file_name, folder_id, container_id, text, artifacts,
-                    config, tmp_dir, item=item, booking_decision=booking_decision,
-                    participants=participant_names,
-                )
             elif needs_presets:
                 # The transcript already exists on Drive; re-feed it to produce the
                 # still-missing presets (a failed earlier preset or a newly added
@@ -1614,10 +1685,26 @@ def process_item(
                     local_artifact_paths=_local_artifact_paths(item),
                     only_presets=reprocess_presets,
                 )
+                participant_names = speaker_names
+
+            if needs_txt or needs_presets:
+                # After the presets, so ``meta``'s tags can hold a call back from a
+                # lead; before the document, which records the task id.
+                try:
+                    booking_decision = _lead_by_email(
+                        booking_decision, item, file_id, file_name, folder_id, artifacts,
+                        config,
+                    )
+                except Exception as exc:
+                    # The artifacts are saved, so no later pass would send anything.
+                    logger.warning(
+                        "Lead search by client email failed for file %s: %s",
+                        file_id, type(exc).__name__,
+                    )
                 meta_document = _try_write_call_documents(
                     service, file_id, file_name, folder_id, container_id, text, artifacts,
                     config, tmp_dir, item=item, booking_decision=booking_decision,
-                    participants=speaker_names,
+                    participants=participant_names,
                 )
     except Exception as exc:
         error = exc

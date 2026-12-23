@@ -177,6 +177,22 @@ folders:
   `folders` list. Then run `gdstt doctor`, which fails on a bad file and prints every
   folder's chats, and restart the service -- a running loop does not re-read the file.
 
+A call nobody booked can still reach its lead: set `planfix.lead_by_email_since:
+2026-12-24` (needs `call_booking.enabled: true` -- with it off nothing is searched --
+`calendar.client_emails: true` and `planfix.create_comment_url`).
+From that call time on, the client's address in the calendar event named like the
+recording is looked up with the
+`planfix_search_lead_task` tool beside `create_comment_url`, and exactly one lead gets
+the comment; none, several or a failed search write nothing. Telegram is unaffected.
+With `call_booking.disable_recognition: true` a folder without a `telegram` chat skips
+unbooked calls before any search. Blank turns it off.
+
+`planfix.lead_by_email_skip_tags: [internal-meeting]` names the `meta` tags (yours, from
+the `tags` entity's `allowed` list) of calls that must never reach a lead this way.
+Each must be in that list, or loading the config fails. With the list set, a call whose
+`meta` is missing, empty or has no `tags:` key is kept out too, and so is one whose
+`meta` mentions such a tag anywhere, in any case. Empty by default.
+
 Turning on `call_booking` and `planfix` means comments start being posted to real
 tasks on the first cycle. Check `gdstt doctor` for `planfix: url=set, token=set`
 before enabling the service, not after.

@@ -5,7 +5,18 @@
 
 ### Features
 
+- Match an unbooked call to its lead by the client's email
 - List call participants, host first, after the duration
+
+### Bug Fixes
+
+- Keep calls tagged internal out of any lead
+- Search for a lead only by the guests of the recorded event
+- Report an abandoned Meet root once, not every cycle
+
+### Testing
+
+- Pin that a meeting-subfolder recording is not transcribed twice
 
 ## v0.10.0 - 2026-10-01
 

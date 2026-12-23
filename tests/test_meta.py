@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import pytest
+
 from src import meta_entity
 from src.meta import parse_meta
 
@@ -347,3 +349,14 @@ def test_a_colon_in_prose_does_not_take_the_document_down():
     )
     assert values["subject"] == "Обсудили визу: сроки и бюджет"
     assert values["tags"] == ["O-1"]
+
+
+@pytest.mark.parametrize(
+    "body",
+    ["subject: x\ndeadline: 2026-13-45", "subject: a: b\ndeadline: 2026-13-45"],
+    ids=["first-load", "repaired-load"],
+)
+def test_an_impossible_date_degrades_instead_of_raising(body):
+    values = parse_meta(f"---\n{body}\n---\n", meta_entity.default_entities())
+
+    assert values["subject"] == ""

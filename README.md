@@ -652,6 +652,8 @@ planfix:
   task_url: ""           # e.g. https://<account>.planfix.com/task/<task-id>
   ignore_telegram_when_planfix: false   # true => a call that reached Planfix is not
                                         # also posted to the folder's telegram chat
+  lead_by_email_since: ""               # e.g. 2026-12-24; blank => off
+  lead_by_email_skip_tags: []           # meta tags that keep a call out of any lead
 presets:
   transcript-cleanup:
     prompt_file: prompts/transcript-cleanup.md   # packaged asset, copied beside the config
@@ -708,6 +710,8 @@ variable is read at runtime:
 | `calendar.client_emails` | `false` | Read the invited outsiders' addresses (the client) from each call's calendar event into `client_emails` and the Telegram summary's `Email клиента:` line. Needs delegation and the `calendar.events.readonly` scope — see [Client emails from the calendar](#client-emails-from-the-calendar) |
 | `call_booking.calendly_url` | (empty) | A Calendly event's web address with `<uuid>` where a booking's `calendly_event_uuid` goes. Fills `calendly_url` in the meta document and the `Calendly:` link of the Telegram summary. Empty leaves both blank |
 | `planfix.task_url` | (empty) | Where a task lives in the web UI, e.g. `https://<account>.planfix.com/task/<task-id>`. Fills `planfix_task_url` in the meta document and the link column of `gdstt planfix sent`. Empty leaves both blank |
+| `planfix.lead_by_email_since` | (empty) | From this call time on, a call nobody booked is commented into the lead Planfix finds by the client's email (`planfix_search_lead_task` beside `create_comment_url`), only when exactly one is found. The address comes from the calendar event named like the recording. Needs `call_booking.enabled` (off, nothing is searched) and `calendar.client_emails`. Telegram messages and chats do not change, `ignore_telegram_when_planfix` included. With `call_booking.disable_recognition`, a folder without a chat skips unbooked calls before the search. Empty disables it |
+| `planfix.lead_by_email_skip_tags` | `[]` | `meta` tags of calls (internal meetings) that `lead_by_email_since` must never comment into a lead. With the list set, a call whose `meta` is missing or empty is kept out too |
 
 `tags.allowed` and `referrals.allowed` are read for one more version when
 `meta.entities` is absent, so an existing config keeps working untouched — no CLI
