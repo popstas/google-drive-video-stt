@@ -492,6 +492,13 @@ granted ones); a missing scope raises `AuthError` telling you to re-auth. Adding
   call. Its decision is `matched` with `reason="name-rule"`, so everything
   downstream — processing, the Planfix comment, `planfix_task_url` in the meta
   document — needs no special case.
+- `planfix.lead_by_email_since` turns an `unmatched` decision into `matched` with
+  `reason="client-email"` when `planfix_search_lead_task` (beside
+  `create_comment_url`) knows exactly one lead for the client's calendar addresses.
+  It runs in `process_item`, after the gate. The match is not a booking and changes
+  nothing in Telegram: no calendly chat, no task link, and
+  `ignore_telegram_when_planfix` does not apply. The date is what keeps a preset
+  backfill from commenting old calls into leads.
 - `booking_match=none` is written **only** while `booking_server.is_running()`. If
   the receiver never bound its port, every recording looks unmatched, and marking
   them would silently retire the whole backlog; with the receiver down the loop skips

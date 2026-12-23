@@ -25,6 +25,8 @@ UNMATCHED = "unmatched"
 
 # ``reason`` for a match a name rule forced, as opposed to one the journal produced.
 NAME_RULE = "name-rule"
+# ``reason`` for a lead Planfix found by the client's email, for a call nobody booked.
+CLIENT_EMAIL = "client-email"
 
 
 @dataclass(frozen=True)
@@ -33,7 +35,7 @@ class BookingDecision:
 
     ``reason`` explains the state for the log line: for ``unmatched``, "no-booking"
     and "no-meeting-time" call for very different fixes; a ``matched`` decision
-    carries it only when a name rule, not the journal, produced the task.
+    carries it only when something other than the journal produced the task.
     """
 
     state: str
@@ -50,10 +52,10 @@ class BookingDecision:
     def is_booked(self) -> bool:
         """A booking from the journal stands behind this call.
 
-        Narrower than ``is_matched``: a name rule routes a recording to a task by its
-        name, with no booking made for it, so it is matched but not booked.
+        Narrower than ``is_matched``: a name rule or the client's email routes a
+        recording to a task with no booking made for it: matched, not booked.
         """
-        return self.is_matched and self.reason != NAME_RULE
+        return self.is_matched and self.reason not in (NAME_RULE, CLIENT_EMAIL)
 
 
 def _match_name_rule(file_name: str, config: Config) -> NameRule | None:

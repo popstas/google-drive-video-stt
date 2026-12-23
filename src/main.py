@@ -525,6 +525,49 @@ def _client_emails(item: dict, file_name: str, folder_id: str, config: Config) -
         return []
 
 
+def _lead_by_email(
+    decision: booking_gate.BookingDecision,
+    item: dict,
+    file_id: str,
+    file_name: str,
+    folder_id: str,
+    config: Config,
+) -> booking_gate.BookingDecision:
+    """Turn an unbooked call into a match when Planfix knows the client's one lead."""
+    since = parse_since(
+        config.planfix_lead_by_email_since, source="planfix.lead_by_email_since"
+    )
+    start = item.get("meeting_start") or parse_meeting_start(file_name)
+    if (
+        decision.state != booking_gate.UNMATCHED
+        or not config.planfix_create_comment_url
+        or since is None
+        or start is None
+        or start < since
+    ):
+        return decision
+
+    # A later pass (preset backfill) keeps the lead the comment already went to.
+    task_id, why = str(item.get("planfix_comment_task_id") or ""), ""
+    if not task_id:
+        emails = _client_emails(item, file_name, folder_id, config)
+        if not emails:
+            return decision
+        task_id, why = planfix.find_lead_task(
+            comment_url=config.planfix_create_comment_url,
+            token=config.planfix_token,
+            proxy_url=config.proxy_url,
+            emails=emails,
+        )
+    if not task_id:
+        logger.info("No lead by client email for file %s: %s", file_id, why)
+        return decision
+    logger.info("Lead by client email for file %s: task %s", file_id, task_id)
+    return booking_gate.BookingDecision(
+        state=booking_gate.MATCHED, task_id=task_id, reason=booking_gate.CLIENT_EMAIL
+    )
+
+
 def _write_call_documents(
     service: Any,
     file_id: str,
@@ -1298,6 +1341,8 @@ def _summary_chats(
         chats
         and config.planfix_ignore_telegram_when_planfix
         and booking_decision.is_matched
+        # A lead found by email adds a CRM comment and changes nothing in Telegram.
+        and booking_decision.reason != booking_gate.CLIENT_EMAIL
         and config.planfix_create_comment_url
     ):
         logger.debug(
@@ -1349,6 +1394,9 @@ def _send_telegram_summary(
         logger.debug("Telegram summary already sent for %s, skipping", file_id)
         return
 
+    if booking_decision.reason == booking_gate.CLIENT_EMAIL and meta_document:
+        # The chat reads as it did before the lead was found: no task link.
+        meta_document = {**meta_document, "planfix_task_id": "", "planfix_task_url": ""}
     text = _telegram_summary(
         _summary_artifacts(artifacts, config, name or ""),
         config.planfix_presets,
@@ -1442,6 +1490,9 @@ def process_item(
         booking_decision = booking_gate.resolve(
             file_info, folder_id, config, meeting_start=item.get("meeting_start")
         )
+    booking_decision = _lead_by_email(
+        booking_decision, item, file_id, file_name, folder_id, config
+    )
 
     provider = _processing_provider(config, needs_txt=needs_txt)
     processing_mode = _processing_mode(needs_mp3=needs_mp3, needs_txt=needs_txt)

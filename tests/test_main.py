@@ -6798,3 +6798,113 @@ def test_the_meta_document_falls_back_to_meets_participants(tmp_path):
         booking_decision=MATCHED_DECISION,
     )
     assert "Meet Person" in document["participants"]
+
+
+# --- the lead found by the client's email, for a call nobody booked ------------------
+
+_LEAD_URL = "https://crm.example.com/planfix_create_comment"
+_CALL_START = datetime(2026, 12, 20, 10, 0, tzinfo=timezone.utc)
+
+
+def _lead_config(tmp_path, **overrides):
+    return replace(
+        _webhook_config(output_target="folder", output_dir=tmp_path / "out"),
+        folders=(
+            EmployeeFolder(
+                "folderX",
+                email="kate@example.com",
+                telegram=("-1",),
+                telegram_calendly=("-2",),
+            ),
+        ),
+        telegram_bot_token="bot-token",
+        planfix_create_comment_url=_LEAD_URL,
+        planfix_task_url="https://crm.example.com/task/<task-id>",
+        planfix_meta_fields=("subject", "planfix_task_url"),
+        planfix_ignore_telegram_when_planfix=True,
+        **{"planfix_lead_by_email_since": "2026-12-01T00:00:00+00:00", **overrides},
+    )
+
+
+def test_an_unbooked_call_reaches_the_lead_and_telegram_stays_as_it_was(mocker, tmp_path):
+    config = _lead_config(tmp_path)
+    _mock_successful_run(mocker, tmp_path)
+    mocker.patch("src.main._client_emails", return_value=["client@example.com"])
+    mocker.patch("src.main.planfix.find_lead_task", return_value=("900001", ""))
+    comment = mocker.patch("src.main.planfix.send_comment", return_value=True)
+    send = mocker.patch("src.main.notify.send_message", return_value=True)
+    mocker.patch("src.main.drive.set_file_app_properties")
+
+    main.process_item(
+        MagicMock(),
+        {**_item("fid", "video.mp4"), "meeting_start": _CALL_START},
+        "folderX",
+        config,
+        booking_decision=UNMATCHED_DECISION,
+    )
+
+    assert comment.call_args.kwargs["task_id"] == "900001"
+    meta_yml = (tmp_path / "out" / "video.meta.yml").read_text(encoding="utf-8")
+    assert "900001" in meta_yml
+    # The folder chat despite ignore_telegram_when_planfix, never the calendly one.
+    assert [call.kwargs["chat_id"] for call in send.call_args_list] == ["-1"]
+    assert "crm.example.com/task" not in send.call_args.args[0]
+
+
+@pytest.mark.parametrize(
+    "overrides, decision, emails",
+    [
+        ({"planfix_lead_by_email_since": ""}, UNMATCHED_DECISION, ["c@example.com"]),
+        (
+            {"planfix_lead_by_email_since": "2026-12-21T00:00:00+00:00"},
+            UNMATCHED_DECISION,
+            ["c@example.com"],
+        ),
+        ({}, MATCHED_DECISION, ["c@example.com"]),
+        ({}, NAME_RULE_DECISION, ["c@example.com"]),
+        ({}, UNMATCHED_DECISION, []),
+    ],
+    ids=["off", "call-before-since", "booked", "name-rule", "no-email"],
+)
+def test_no_lead_search_without_every_condition(
+    mocker, tmp_path, overrides, decision, emails
+):
+    mocker.patch("src.main._client_emails", return_value=emails)
+    find = mocker.patch("src.main.planfix.find_lead_task")
+
+    result = main._lead_by_email(
+        decision, {"meeting_start": _CALL_START}, "fid", "rec.mp4", "folderX",
+        _lead_config(tmp_path, **overrides),
+    )
+
+    assert result == decision
+    find.assert_not_called()
+
+
+def test_a_failed_lead_search_writes_nothing_and_logs_no_email(mocker, tmp_path, caplog):
+    mocker.patch("src.main._client_emails", return_value=["secret@example.com"])
+    mocker.patch("src.main.planfix.find_lead_task", return_value=("", "several-leads"))
+
+    with caplog.at_level("INFO"):
+        result = main._lead_by_email(
+            UNMATCHED_DECISION, {"meeting_start": _CALL_START}, "fid9", "Ivan.mp4",
+            "folderX", _lead_config(tmp_path),
+        )
+
+    assert result == UNMATCHED_DECISION
+    assert "several-leads" in caplog.text and "fid9" in caplog.text
+    assert "secret@" not in caplog.text and "Ivan" not in caplog.text
+
+
+def test_a_call_already_commented_keeps_its_lead_without_a_new_search(mocker, tmp_path):
+    """A preset backfill re-runs old recordings: same lead, same Telegram rules."""
+    find = mocker.patch("src.main.planfix.find_lead_task")
+
+    result = main._lead_by_email(
+        UNMATCHED_DECISION,
+        {"meeting_start": _CALL_START, "planfix_comment_task_id": "900001"},
+        "fid", "rec.mp4", "folderX", _lead_config(tmp_path),
+    )
+
+    assert (result.task_id, result.is_matched, result.is_booked) == ("900001", True, False)
+    find.assert_not_called()

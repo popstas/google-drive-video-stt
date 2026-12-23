@@ -18,6 +18,8 @@ import requests
 logger = logging.getLogger(__name__)
 
 REQUEST_TIMEOUT = 10
+# The search tool makes several requests to Planfix before it answers.
+SEARCH_TIMEOUT = 60
 
 
 def send_comment(
@@ -74,3 +76,40 @@ def send_comment(
 
     logger.info("Created Planfix comment on task %s", numeric_task_id)
     return True
+
+
+def find_lead_task(
+    *, comment_url: str, token: str = "", proxy_url: str = "", emails: list[str]
+) -> tuple[str, str]:
+    """``(task_id, "")`` for the one lead these addresses lead to, else ``("", why)``.
+
+    The search tool sits beside the comment tool. Anything short of exactly one lead --
+    including a search that failed for one address -- is no lead: a summary of a
+    client call in somebody else's task cannot be taken back. ``why`` is safe to log.
+    """
+    url = comment_url.strip().rstrip("/").rsplit("/", 1)[0] + "/planfix_search_lead_task"
+    bearer = token.strip()
+    headers = {"Authorization": f"Bearer {bearer}"} if bearer else None
+    proxies = {"http": proxy_url, "https": proxy_url} if proxy_url else None
+    leads: set[int] = set()
+    for email in emails:
+        try:
+            response = requests.post(
+                url, json={"email": email}, headers=headers,
+                timeout=SEARCH_TIMEOUT, proxies=proxies,
+            )
+            response.raise_for_status()
+            data = response.json()
+            if data.get("error") or data.get("taskSearchError"):
+                return "", "search-error"
+            total = int(data.get("totalTasks") or 0)
+            if total > 1:
+                return "", "several-leads"
+            if data.get("found") and total == 1:
+                leads.add(int(data["taskId"]))
+        except Exception as exc:
+            # The type only: a message can echo the request.
+            return "", type(exc).__name__
+    if len(leads) != 1:
+        return "", "several-leads" if leads else "no-lead"
+    return str(leads.pop()), ""

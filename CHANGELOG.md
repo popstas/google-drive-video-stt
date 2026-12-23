@@ -7,6 +7,14 @@
 
 - List call participants, host first, after the duration
 
+### Bug Fixes
+
+- Report an abandoned Meet root once, not every cycle
+
+### Testing
+
+- Pin that a meeting-subfolder recording is not transcribed twice
+
 ## v0.10.0 - 2026-10-01
 
 ### Features
