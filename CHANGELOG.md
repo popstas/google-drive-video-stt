@@ -10,6 +10,7 @@
 
 ### Bug Fixes
 
+- Keep calls tagged internal out of any lead
 - Search for a lead only by the guests of the recorded event
 - Report an abandoned Meet root once, not every cycle
 

@@ -3561,7 +3561,11 @@ def test_lead_by_email_skip_tags_default_empty_and_round_trip(tmp_path):
     off = load_config(config_path=write_config(tmp_path, CALL_BOOKING_BASE))
     assert off.planfix_lead_by_email_skip_tags == ()
 
-    raw = {**CALL_BOOKING_BASE, "planfix": {"lead_by_email_skip_tags": ["internal"]}}
+    raw = {
+        **CALL_BOOKING_BASE,
+        "tags": {"allowed": ["internal"]},
+        "planfix": {"lead_by_email_skip_tags": ["internal"]},
+    }
     config_file = write_config(tmp_path, raw)
     on = load_config(config_path=config_file)
 
@@ -3575,4 +3579,16 @@ def test_lead_by_email_skip_tags_rejects_a_bare_string(tmp_path):
     raw = {**CALL_BOOKING_BASE, "planfix": {"lead_by_email_skip_tags": "internal"}}
 
     with pytest.raises(ValueError, match="lead_by_email_skip_tags"):
+        load_config(config_path=write_config(tmp_path, raw))
+
+
+def test_lead_by_email_skip_tags_must_be_tags_meta_can_give(tmp_path):
+    """A tag `meta` may never answer with would be a filter that holds nothing back."""
+    raw = {
+        **CALL_BOOKING_BASE,
+        "tags": {"allowed": ["internal"]},
+        "planfix": {"lead_by_email_skip_tags": ["Internal"]},
+    }
+
+    with pytest.raises(ValueError, match="Internal"):
         load_config(config_path=write_config(tmp_path, raw))

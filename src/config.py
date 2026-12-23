@@ -1180,6 +1180,13 @@ def _config_from_yaml(
         planfix.get("lead_by_email_since"), source="planfix.lead_by_email_since"
     )
     planfix_lead_by_email_skip_tags = _parse_skip_tags(planfix.get("lead_by_email_skip_tags"))
+    known_tags = {tag.strip() for e in meta_entities if e.name == "tags" for tag in e.allowed}
+    unknown_tags = [t for t in planfix_lead_by_email_skip_tags if t not in known_tags]
+    if unknown_tags:
+        raise ValueError(
+            "planfix.lead_by_email_skip_tags must come from the tags entity's allowed "
+            f"list, got: {unknown_tags}"
+        )
 
     (
         google_credentials,

@@ -6949,7 +6949,18 @@ def _run_unbooked(mocker, tmp_path, config, item=None, **run):
 
 @pytest.mark.parametrize(
     "meta_text, why",
-    [(_META_ARTIFACT, "skip-tag"), ("", "no-meta"), ("not a meta block", "no-meta")],
+    [
+        (_META_ARTIFACT, "skip-tag"),
+        # What the allow-list would drop silently still holds the call back.
+        ("---\nsubject: x\ntags: [o-1]\n---\n", "skip-tag"),
+        ("---\nsubject: x\ntags: O-1, sales\n---\n", "skip-tag"),
+        ("---\nsubject: x\nTags: [O-1]\n---\n", "skip-tag"),
+        ("---\nsubject: x\nTags: [sales]\n---\n", "no-meta"),
+        ("---\nsubject: x\n---\n", "no-meta"),
+        ("---\ntags: [unclosed\n---\n", "no-meta"),
+        ("", "no-meta"),
+        ("not a meta block", "no-meta"),
+    ],
 )
 def test_a_skip_tag_or_no_meta_keeps_the_call_out_of_any_lead(
     mocker, tmp_path, caplog, meta_text, why
@@ -6995,3 +7006,29 @@ def test_a_failed_meta_preset_comments_nothing(mocker, tmp_path):
 
     find.assert_not_called()
     comment.assert_not_called()
+
+
+def test_a_crashed_lead_search_costs_only_the_comment(mocker, tmp_path, caplog):
+    """Artifacts are saved by then, so nothing would ever bring the call back."""
+    _mock_successful_run(mocker, tmp_path)
+    mocker.patch("src.main._client_emails", return_value=["client@example.com"])
+    mocker.patch(
+        "src.main.planfix.find_lead_task", side_effect=RuntimeError("client@example.com")
+    )
+    comment = mocker.patch("src.main.planfix.send_comment")
+    send = mocker.patch("src.main.notify.send_message", return_value=True)
+    mocker.patch("src.main.drive.set_file_app_properties")
+
+    main.process_item(
+        MagicMock(),
+        {**_item("fid", "video.mp4"), "meeting_start": _CALL_START},
+        "folderX",
+        _lead_config(tmp_path),
+        booking_decision=UNMATCHED_DECISION,
+    )
+
+    assert (tmp_path / "out" / "video.meta.yml").exists()
+    send.assert_called_once()
+    comment.assert_not_called()
+    assert "file fid: RuntimeError" in caplog.text
+    assert "client@example.com" not in caplog.text

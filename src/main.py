@@ -531,19 +531,21 @@ def _client_emails(
 def _meta_forbids_lead(artifacts: dict[str, str], file_name: str, config: Config) -> str:
     """Why this call's tags keep it out of any lead, or ``""``.
 
-    With tags to skip configured, a call ``meta`` said nothing about is kept out too:
-    a comment in somebody's lead cannot be taken back.
+    Read off the raw reply: the parsed values have silently lost whatever is outside
+    the allow-list, another case or another key. A false hit only costs a comment; a
+    comment in somebody's lead cannot be taken back, so no tags at all keeps it out.
     """
-    if not config.planfix_lead_by_email_skip_tags:
+    skip = config.planfix_lead_by_email_skip_tags
+    if not skip:
         return ""
-    values = meta_module.parse_meta(
-        _artifact_text("meta", artifacts, config, file_name), config.meta_entities
-    )
-    if "tags" not in values or not any(values.values()):
+    text = _artifact_text("meta", artifacts, config, file_name)
+    if any(tag.casefold() in text.casefold() for tag in skip):
+        return "skip-tag"
+    # A block that does not parse comes back all empty, whatever lines it has.
+    values = meta_module.parse_meta(text, config.meta_entities)
+    if not re.search(r"(?m)^tags[ \t]*:", text) or not any(values.values()):
         return "no-meta"
-    tags = values["tags"]
-    tags = {tags} if isinstance(tags, str) else set(tags)
-    return "skip-tag" if tags & set(config.planfix_lead_by_email_skip_tags) else ""
+    return ""
 
 
 def _lead_by_email(
@@ -1688,9 +1690,17 @@ def process_item(
             if needs_txt or needs_presets:
                 # After the presets, so ``meta``'s tags can hold a call back from a
                 # lead; before the document, which records the task id.
-                booking_decision = _lead_by_email(
-                    booking_decision, item, file_id, file_name, folder_id, artifacts, config
-                )
+                try:
+                    booking_decision = _lead_by_email(
+                        booking_decision, item, file_id, file_name, folder_id, artifacts,
+                        config,
+                    )
+                except Exception as exc:
+                    # The artifacts are saved, so no later pass would send anything.
+                    logger.warning(
+                        "Lead search by client email failed for file %s: %s",
+                        file_id, type(exc).__name__,
+                    )
                 meta_document = _try_write_call_documents(
                     service, file_id, file_name, folder_id, container_id, text, artifacts,
                     config, tmp_dir, item=item, booking_decision=booking_decision,

@@ -83,8 +83,8 @@ def _parse_frontmatter(text: str, requotable: tuple[str, ...]) -> dict | None:
     body = match.group("body") if match else unfenced
     try:
         parsed = yaml.safe_load(body)
-    except yaml.YAMLError as exc:
-        # Only a document that already failed gets repaired, so a well-formed reply
+    except (yaml.YAMLError, ValueError) as exc:
+        # ValueError: an impossible date. Only a document that already failed gets repaired, so a well-formed reply
         # keeps parsing exactly as written.
         repaired = _requote_prose(body, requotable)
         if repaired is None:
@@ -92,7 +92,7 @@ def _parse_frontmatter(text: str, requotable: tuple[str, ...]) -> dict | None:
             return None
         try:
             parsed = yaml.safe_load(repaired)
-        except yaml.YAMLError:
+        except (yaml.YAMLError, ValueError):
             logger.warning("meta artifact is not valid YAML: %s", type(exc).__name__)
             return None
     if not isinstance(parsed, dict):

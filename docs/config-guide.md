@@ -189,8 +189,9 @@ unbooked calls before any search. Blank turns it off.
 
 `planfix.lead_by_email_skip_tags: [internal-meeting]` names the `meta` tags (yours, from
 the `tags` entity's `allowed` list) of calls that must never reach a lead this way.
-With the list set, a call whose `meta` is missing or empty is kept out too. Empty by
-default.
+Each must be in that list, or loading the config fails. With the list set, a call whose
+`meta` is missing, empty or has no `tags:` key is kept out too, and so is one whose
+`meta` mentions such a tag anywhere, in any case. Empty by default.
 
 Turning on `call_booking` and `planfix` means comments start being posted to real
 tasks on the first cycle. Check `gdstt doctor` for `planfix: url=set, token=set`
