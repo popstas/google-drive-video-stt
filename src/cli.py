@@ -20,6 +20,7 @@ from src import (
     meet_api,
     meet_mark,
     meta_doc,
+    notify,
 )
 from src import main as main_module
 from src import preset_pipeline, relabel_transcript
@@ -935,25 +936,52 @@ def cmd_telegram_sent(args: argparse.Namespace) -> None:
     )
 
 
+def last_week(today: date) -> tuple[date, date]:
+    """Monday and Sunday of the week before ``today``'s."""
+    since = today - timedelta(days=today.weekday() + 7)
+    return since, since + timedelta(days=6)
+
+
 def cmd_summary(args: argparse.Namespace) -> None:
-    """Write the calls summary for a period to a Markdown file. Sends nothing."""
+    """Write the calls summary for a period to a Markdown file; ``--telegram`` sends it too."""
+    since, until = args.since, args.until
+    if args.last_week and not since and not until:
+        since, until = last_week(datetime.now(timezone.utc).date())
+    elif args.last_week or not since or not until:
+        raise SystemExit("summary needs either --since with --until, or --last-week")
     config = load_config(config_path=args.config, validate_providers=False)
+    # Scores go to one person: a group id starts with "-", a channel name with "@".
+    if args.telegram and not config.telegram_chat_id.strip().isdigit():
+        raise SystemExit("summary --telegram needs a private chat in notifications.telegram.chat_id")
     if config.output_dir is None:
         raise SystemExit("summary reads local meta files: set output.target=folder")
     preset = next((p for p in config.presets if p.name == evaluation.PRESET), None)
     report = evaluation.summary(
         config.output_dir,
-        args.since,
-        args.until,
+        since,
+        until,
         criteria=config.evaluation_criteria,
         suffix=preset.artifact_suffix if preset else f".{evaluation.PRESET}.md",
         internal_tags=config.planfix_lead_by_email_skip_tags,
         non_lead_tasks={rule.task_id for rule in config.call_booking_name_rules},
         folder_names={f.email.lower(): f.name for f in config.folders if f.email},
     )
-    path = Path(args.output or f"Сводка созвонов {args.since} - {args.until}.md")
+    path = Path(args.output or f"Сводка созвонов {since} - {until}.md")
     path.write_text(report, encoding="utf-8")
     print(path)
+    if not args.telegram:
+        return
+    note = (
+        f"Сводка созвонов {since} - {until}. Баллы не сверены с оценками Андрея, "
+        "сравнивать по ним менеджеров рано."
+    )
+    if not notify.send_message(
+        f"{note}\n\n{report.split(chr(10), 2)[2]}",  # without the report's own heading
+        bot_token=config.telegram_bot_token,
+        chat_id=config.telegram_chat_id,
+        proxy_url=config.proxy_url,
+    ):
+        raise SystemExit("summary: Telegram send failed")
 
 
 def cmd_bookings_restore_dates(args: argparse.Namespace) -> None:
@@ -1597,10 +1625,16 @@ def build_parser() -> argparse.ArgumentParser:
         "summary", help="Write a calls summary for a period to a Markdown file"
     )
     for flag in ("--since", "--until"):
-        p_summary.add_argument(
-            flag, type=date.fromisoformat, required=True, help="YYYY-MM-DD, inclusive"
-        )
+        p_summary.add_argument(flag, type=date.fromisoformat, help="YYYY-MM-DD, inclusive")
+    p_summary.add_argument(
+        "--last-week", action="store_true",
+        help="The previous Monday-Sunday (UTC) instead of --since/--until",
+    )
     p_summary.add_argument("--output", help="Report path (default: in the current dir)")
+    p_summary.add_argument(
+        "--telegram", action="store_true",
+        help="Also send it to the private chat of notifications.telegram.chat_id",
+    )
     p_summary.set_defaults(func=cmd_summary)
 
     p_bookings = sub.add_parser(
