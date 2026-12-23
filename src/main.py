@@ -15,6 +15,7 @@ from typing import Any
 from google.auth.exceptions import RefreshError
 from googleapiclient.errors import HttpError
 import requests
+import yaml
 
 from src import (
     auth,
@@ -612,6 +613,50 @@ def _lead_by_email(
     )
 
 
+def _previous_meta(service: Any, item: dict, file_name: str, config: Config) -> dict:
+    """The recording's existing ``.meta.yml``, or ``{}`` when there is none to read."""
+    path = _local_artifact_path(config, file_name, ".meta.yml")
+    try:
+        if path is not None:
+            text = path.read_text(encoding="utf-8") if path.exists() else ""
+        elif item.get("meta_yml_id"):
+            text = _call_with_transient_retries(
+                lambda: drive.download_text(service, item["meta_yml_id"]),
+                description=f"download .meta.yml {item['meta_yml_id']}",
+            )
+        else:
+            return {}
+        previous = yaml.safe_load(text)
+    except Exception as exc:
+        logger.warning("Previous .meta.yml not read: %s", type(exc).__name__)
+        return {}
+    return previous if isinstance(previous, dict) else {}
+
+
+def _keep_previous_meta(
+    document: dict[str, object], previous: dict, config: Config, *, has_participants: bool
+) -> None:
+    """Carry over what a run on an existing transcript cannot know again.
+
+    Meet's attendees, the calendar guests and the booking come from the run that
+    transcribed the call, and the language and STT model describe that transcript.
+    """
+    keys = ["language", "stt_model"]
+    if not has_participants:
+        keys.append("participants")
+    keys += [
+        key
+        for key in ("client_emails", "planfix_task_id", "calendly_url")
+        if not document[key]
+    ]
+    for key in keys:
+        if previous.get(key) is not None:
+            document[key] = previous[key]
+    document["planfix_task_url"] = meta_doc.task_url(
+        config.planfix_task_url, str(document["planfix_task_id"])
+    )
+
+
 def _write_call_documents(
     service: Any,
     file_id: str,
@@ -626,6 +671,7 @@ def _write_call_documents(
     item: dict,
     booking_decision: booking_gate.BookingDecision,
     participants: list[str] | None = None,
+    fresh_transcript: bool = True,
 ) -> dict[str, object] | None:
     """Write ``<stem>.meta.yml`` and ``<stem>.stt`` for one recording.
 
@@ -658,6 +704,13 @@ def _write_call_documents(
         client_emails=_client_emails(item, file_name, folder_id, config),
         participants=participants or item.get("participants") or [],
     )
+    if not fresh_transcript:
+        _keep_previous_meta(
+            document,
+            _previous_meta(service, item, file_name, config),
+            config,
+            has_participants=bool(participants or item.get("participants")),
+        )
     meta_yaml = meta_doc.to_yaml(document, config.meta_entities)
 
     body = _artifact_text("transcript-cleanup", artifacts, config, file_name) or transcript
@@ -704,6 +757,7 @@ def _try_write_call_documents(
     item: dict,
     booking_decision: booking_gate.BookingDecision,
     participants: list[str] | None = None,
+    fresh_transcript: bool = True,
 ) -> dict[str, object] | None:
     """Call ``_write_call_documents``, degrading to no document on failure.
 
@@ -720,7 +774,7 @@ def _try_write_call_documents(
         return _write_call_documents(
             service, file_id, file_name, folder_id, container_id, transcript, artifacts,
             config, tmp_dir, item=item, booking_decision=booking_decision,
-            participants=participants,
+            participants=participants, fresh_transcript=fresh_transcript,
         )
     except Exception as exc:
         logger.warning(
@@ -1453,9 +1507,16 @@ def _send_telegram_summary(
         logger.debug("Telegram summary already sent for %s, skipping", file_id)
         return
 
-    if booking_decision.reason == booking_gate.CLIENT_EMAIL and meta_document:
-        # The chat reads as it did before the lead was found: no task link.
-        meta_document = {**meta_document, "planfix_task_id": "", "planfix_task_url": ""}
+    # The chat links only what this run knows -- a booking, or a comment already in the
+    # task -- never what `.meta.yml` restored from an earlier run. A lead found by
+    # email stays out too: the chat reads as it did before it was found.
+    by_email = booking_decision.reason == booking_gate.CLIENT_EMAIL
+    known = booking_decision.is_matched or item.get("planfix_comment_task_id")
+    if meta_document and (by_email or not known):
+        meta_document = {
+            **meta_document,
+            "planfix_task_id": "", "planfix_task_url": "", "calendly_url": "",
+        }
     text = _telegram_summary(
         _summary_artifacts(artifacts, config, name or ""),
         config.planfix_presets,
@@ -1735,7 +1796,7 @@ def process_item(
                 meta_document = _try_write_call_documents(
                     service, file_id, file_name, folder_id, container_id, text, artifacts,
                     config, tmp_dir, item=item, booking_decision=booking_decision,
-                    participants=participant_names,
+                    participants=participant_names, fresh_transcript=needs_txt,
                 )
     except Exception as exc:
         error = exc

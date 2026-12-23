@@ -11,6 +11,8 @@
 
 ### Bug Fixes
 
+- Keep what a reprocess cannot know again in .meta.yml and .stt
+- Keep a hung optional preset and odd meta files from blocking
 - Read the score block when the model drops its fence
 - Make the skip tags and the lead search fail closed
 - Keep calls tagged internal out of any lead
