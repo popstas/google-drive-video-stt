@@ -622,7 +622,7 @@ def _previous_meta(service: Any, item: dict, file_name: str, config: Config) -> 
         elif item.get("meta_yml_id"):
             text = _call_with_transient_retries(
                 lambda: drive.download_text(service, item["meta_yml_id"]),
-                description=f"download .meta.yml for {file_name}",
+                description=f"download .meta.yml {item['meta_yml_id']}",
             )
         else:
             return {}
@@ -1507,9 +1507,16 @@ def _send_telegram_summary(
         logger.debug("Telegram summary already sent for %s, skipping", file_id)
         return
 
-    if booking_decision.reason == booking_gate.CLIENT_EMAIL and meta_document:
-        # The chat reads as it did before the lead was found: no task link.
-        meta_document = {**meta_document, "planfix_task_id": "", "planfix_task_url": ""}
+    # The chat links only what this run knows -- a booking, or a comment already in the
+    # task -- never what `.meta.yml` restored from an earlier run. A lead found by
+    # email stays out too: the chat reads as it did before it was found.
+    by_email = booking_decision.reason == booking_gate.CLIENT_EMAIL
+    known = booking_decision.is_matched or item.get("planfix_comment_task_id")
+    if meta_document and (by_email or not known):
+        meta_document = {
+            **meta_document,
+            "planfix_task_id": "", "planfix_task_url": "", "calendly_url": "",
+        }
     text = _telegram_summary(
         _summary_artifacts(artifacts, config, name or ""),
         config.planfix_presets,

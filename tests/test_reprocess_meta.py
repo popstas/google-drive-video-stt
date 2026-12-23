@@ -1,9 +1,12 @@
+from dataclasses import replace
 from unittest.mock import MagicMock
 
 import pytest
 import yaml
 
 from src import main
+from src.booking_gate import CLIENT_EMAIL, BookingDecision
+from src.config import EmployeeFolder
 from src.preset_pipeline import PresetResult
 from tests.test_main import (
     MATCHED_DECISION,
@@ -106,3 +109,36 @@ def test_the_previous_document_is_read_from_drive_without_local_output(monkeypat
 
     assert main._previous_meta(MagicMock(), {"meta_yml_id": "m1"}, _STT_NAME, cfg) == OLD
     assert main._previous_meta(MagicMock(), {}, _STT_NAME, cfg) == {}
+
+
+@pytest.mark.parametrize(
+    ("decision", "marker", "linked"),
+    [
+        # Matched by email, nothing sent yet, and the lead is not found again.
+        (BookingDecision(state="unmatched"), "", False),
+        (BookingDecision(state="matched", task_id="111", reason=CLIENT_EMAIL), "", False),
+        (BookingDecision(state="unmatched"), "111", True),
+        (MATCHED_DECISION, "", True),
+    ],
+)
+def test_telegram_links_only_what_this_run_knows(decision, marker, linked, monkeypatch):
+    send = MagicMock(return_value=True)
+    monkeypatch.setattr(main.notify, "send_message", send)
+    monkeypatch.setattr(main.drive, "set_file_app_properties", MagicMock())
+    config = make_config(folders=[EmployeeFolder("folderA", telegram=("-1",))])
+    config = replace(config, planfix_presets=("keypoints",))
+    document = {
+        "planfix_task_id": "111",
+        "planfix_task_url": "https://crm.example.com/task/111",
+        "calendly_url": "https://calendly.example.com/e1",
+    }
+    item = {"file": {"id": "fid1", "name": _STT_NAME}, "planfix_comment_task_id": marker}
+
+    main._send_telegram_summary(
+        MagicMock(), item, "fid1", "folderA", config, {"keypoints": "tasks"},
+        decision, meta_document=document,
+    )
+
+    text = send.call_args.args[0]
+    assert ("crm.example.com" in text, "calendly.example.com" in text) == (linked, linked)
+    assert document["planfix_task_id"] == "111"
