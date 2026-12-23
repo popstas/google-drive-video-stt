@@ -19,6 +19,7 @@
 
 ### Testing
 
+- Drop unused imports
 - Pin that a meeting-subfolder recording is not transcribed twice
 
 ## v0.10.0 - 2026-10-01

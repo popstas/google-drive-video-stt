@@ -27,6 +27,8 @@ from src.presets import Preset
 
 logger = logging.getLogger(__name__)
 
+OPTIONAL_TIMEOUT_S = 120.0
+
 
 @dataclass(frozen=True)
 class PresetResult:
@@ -153,6 +155,11 @@ def _run_one(
         )
 
     use_batch = preset.batch if preset.batch is not None else config.openai_batch
+    # The recording waits for the whole DAG, so an optional preset must not hang it:
+    # no batch (up to a day), a short timeout and no retries.
+    limits: dict = {}
+    if preset.optional:
+        use_batch, limits = False, {"timeout": OPTIONAL_TIMEOUT_S, "max_retries": 0}
     # batch_wait resolution: per-preset override wins, else the global default
     # (openai.batch_wait, itself defaulting to true). Only the synchronous
     # submit-and-wait path is implemented; an async pending-job state (batch_wait
@@ -177,6 +184,7 @@ def _run_one(
         # Same fallback shape as `model`: the per-preset override wins, else the
         # global default (itself empty by default, which omits the parameter).
         reasoning_effort=preset.reasoning_effort or config.openai_reasoning_effort,
+        **limits,
     )
     # Rendered here, not where the config loads: these are this call's people, and
     # a prompt resolved once at startup would carry the first call's participants

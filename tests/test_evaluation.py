@@ -1,11 +1,13 @@
 from dataclasses import replace
+from datetime import date
 from unittest.mock import MagicMock
 
 import pytest
 import yaml
 
-from src import cli, evaluation, main
+from src import cli, evaluation, main, preset_pipeline
 from src.config import NameRule, load_config
+from src.openai_pipeline import OpenAIPipeline
 from src.preset_pipeline import PresetResult
 from src.presets import Preset
 from tests.test_main import MATCHED_DECISION, _item, gate_item, make_config
@@ -149,13 +151,15 @@ def test_scores_reach_the_comment_only_when_switched_on_and_never_telegram(
     [{"planfix": {"presets": ["keypoints", "evaluation"]}},
      {"output": {"stt_presets": ["evaluation"]}},
      {"output": {"target": "drive"}},
-     {"presets": {"keypoints": {"depends_on": ["evaluation"]}}}],
+     {"presets": {"keypoints": {"depends_on": ["evaluation"]}}},
+     {"evaluation": {"criteria": []}}],
 )
 def test_config_refuses_setups_that_would_leak_or_block(raw, tmp_path):
     data = {
         "folders": [{"folder_id": "f1"}],
         "output": {"target": "folder", "dir": "results"},
         "presets": {"evaluation": {"instructions": "e", "optional": True}},
+        "evaluation": {"criteria": [{"key": "talk", "max": 2}]},
     }
     path = tmp_path / "config.yml"
     path.write_text(yaml.safe_dump(data), encoding="utf-8")
@@ -200,3 +204,65 @@ def test_summary_counts_calls_and_keeps_a_renamed_manager_once(tmp_path, monkeyp
     assert "| New Name | 3 | 2 | 1 | 1 | 3.0 |" in report
     assert "| Закрытие (3) | 1.0 |" in report and "(n=1)" in report
     assert "Client Person" not in report and "example.com" not in report
+
+
+@pytest.mark.parametrize(
+    ("older", "newer", "row"),
+    [
+        # The latest processing wins over the file name order.
+        ({"tags": ["internal"]}, {"tags": []}, (1, 0)),
+        # Tags written as one string are still tags.
+        ({}, {"tags": "other, internal"}, (1, 1)),
+        # An impossible or missing date skips the call instead of crashing.
+        ({"date": "2026-99-99"}, {"date": "2026-99-99"}, (0, 0)),
+        ({"date": ""}, {"date": ""}, (0, 0)),
+    ],
+)
+def test_summary_survives_odd_meta_files(older, newer, row, tmp_path, caplog):
+    base = {"video_id": "v1", "date": "2026-12-17", "source_name": "Client Person.mp4"}
+    for stem, extra, processed in (("b-old", older, "2026-12-17"), ("a-new", newer, "2026-12-18")):
+        document = {**base, **extra, "processed_at": processed}
+        if not document["date"] or "99" in document["date"]:
+            document["source_name"] = f"Client Person {document['date']}.mp4"
+        (tmp_path / f"{stem}.meta.yml").write_text(yaml.safe_dump(document), encoding="utf-8")
+
+    report = evaluation.summary(
+        tmp_path, date(2026, 12, 16), date(2026, 12, 22), criteria=CRITERIA,
+        suffix=".evaluation.md", internal_tags=("internal",), non_lead_tasks=set(),
+        folder_names={},
+    )
+
+    assert f"Созвонов всего: {row[0]}" in report and f"Внутренних: {row[1]}" in report
+    assert "Client Person" not in caplog.text
+    if not row[0]:
+        assert "no date [file_id=v1]" in caplog.text
+
+
+def test_optional_preset_runs_with_a_short_leash(monkeypatch):
+    built = {}
+
+    class Fake:
+        def __init__(self, **kwargs):
+            built[kwargs.get("max_retries")] = kwargs
+
+        def run(self, instructions, input_text):
+            return "ok", {}
+
+        def close(self):
+            pass
+
+    monkeypatch.setattr(preset_pipeline, "OpenAIPipeline", Fake)
+    presets = (
+        Preset(name="keypoints", instructions="k", batch=False),
+        Preset(name="evaluation", instructions="e", optional=True),
+    )
+    config = replace(make_config(presets=presets), openai_batch=True, openai_batch_wait=False)
+    preset_pipeline.run_presets("text", NAME, config, config.presets)
+
+    assert built[0]["timeout"] == 120 and built[0]["use_batch"] is False
+    assert "timeout" not in built[None]
+
+    client = MagicMock()
+    monkeypatch.setattr("openai.OpenAI", client)
+    OpenAIPipeline(api_key="sk", timeout=120, max_retries=0)._get_client()
+    client.assert_called_once_with(api_key="sk", timeout=120, max_retries=0)

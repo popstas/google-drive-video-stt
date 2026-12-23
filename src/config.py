@@ -1403,6 +1403,9 @@ def _config_from_yaml(
             "the evaluation preset needs output.target=folder and a suffix "
             "other than .stt"
         )
+    if not evaluation_criteria and any(p.name == evaluation.PRESET for p in presets):
+        # Without them no answer is ever scored, silently.
+        raise ValueError("the evaluation preset needs evaluation.criteria")
     return Config(
         folders=folders,
         poll_interval=poll_interval,

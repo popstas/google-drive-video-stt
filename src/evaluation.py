@@ -104,7 +104,10 @@ def comment_section(text: str, criteria: Sequence[Criterion], file_id: str) -> s
 
 def _day(value: object) -> date | None:
     found = _DAY_RE.search(str(value or "").replace("/", "-"))
-    return date.fromisoformat(found[0]) if found else None
+    try:
+        return date.fromisoformat(found[0]) if found else None
+    except ValueError:  # an impossible date such as 2026-99-99
+        return None
 
 
 def summary(
@@ -121,17 +124,30 @@ def summary(
     """Markdown report over the ``.meta.yml`` files of a period. No client data."""
     rows: dict[str, dict] = {}
     scored: dict[str, dict[str, int]] = {}
+    documents: list[tuple[Path, dict]] = []
     for path in sorted(results_dir.glob("*.meta.yml")):
         try:
-            meta = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+            meta = yaml.safe_load(path.read_text(encoding="utf-8"))
         except (yaml.YAMLError, ValueError) as exc:
-            logger.warning("Skipped %s: %s", path.name, type(exc).__name__)
+            # No file name in the log: it carries the client's name.
+            logger.warning("Skipped an unreadable .meta.yml: %s", type(exc).__name__)
             continue
+        if isinstance(meta, dict):
+            documents.append((path, meta))
+    # Oldest first, so the latest processing of a recording wins.
+    documents.sort(key=lambda d: str(d[1].get("processed_at") or ""))
+    for path, meta in documents:
         day = _day(meta.get("date")) or _day(meta.get("source_name"))
-        if day is None or not since <= day <= until:
+        if day is None:
+            logger.warning("Skipped a call with no date [file_id=%s]", meta.get("video_id"))
+            continue
+        if not since <= day <= until:
             continue
         key = str(meta.get("video_id") or path.name)
-        rows[key] = meta
+        tags = meta.get("tags") or []
+        if isinstance(tags, str):
+            tags = [tag.strip() for tag in tags.split(",")]
+        rows[key] = {**meta, "tags": tags}
         answer = path.with_name(path.name.removesuffix(".meta.yml") + suffix)
         if answer.exists():
             scores = scores_or_none(answer.read_text(encoding="utf-8"), criteria, key)
@@ -139,7 +155,7 @@ def summary(
                 scored[key] = scores
 
     def is_client(key: str) -> bool:
-        return not set(rows[key].get("tags") or []) & set(internal_tags)
+        return not set(rows[key]["tags"]) & set(internal_tags)
 
     def is_lead(key: str) -> bool:
         task = str(rows[key].get("planfix_task_id") or "")
