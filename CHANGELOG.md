@@ -5,6 +5,7 @@
 
 ### Features
 
+- Send the weekly calls summary to a private Telegram chat
 - Score sales calls and summarise them for a period
 - Match an unbooked call to its lead by the client's email
 - List call participants, host first, after the duration

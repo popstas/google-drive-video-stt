@@ -273,6 +273,18 @@ def test_summary_goes_to_a_private_telegram_chat_only(chat, delivered, error, tm
     assert send.call_args.kwargs["chat_id"] == "42"
 
 
+def test_summary_sends_an_explicit_period_to_telegram(tmp_path, monkeypatch):
+    config = replace(_config(tmp_path), telegram_bot_token="t", telegram_chat_id="42")
+    monkeypatch.setattr(cli, "load_config", lambda **_: config)
+    send = MagicMock(return_value=True)
+    monkeypatch.setattr(cli.notify, "send_message", send)
+
+    cli.main(["summary", "--since", "2026-12-16", "--until", "2026-12-22", "--telegram",
+              "--output", str(tmp_path / "report.md")])
+
+    assert send.call_args.args[0].startswith("Сводка созвонов 2026-12-16 - 2026-12-22. ")
+
+
 @pytest.mark.parametrize("argv", [[], ["--since", "2026-12-16"], ["--last-week", "--until", "2026-12-22"]])
 def test_summary_needs_one_complete_period(argv, tmp_path, monkeypatch):
     monkeypatch.setattr(cli, "load_config", lambda **_: _config(tmp_path))

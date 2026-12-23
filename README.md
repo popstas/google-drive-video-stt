@@ -677,7 +677,7 @@ variable is read at runtime:
 | `bitrate` | `96k` | MP3 audio bitrate passed to ffmpeg |
 | `stt.drive_mp3_artifact` | auto | Upload an MP3 artifact to Drive. Defaults to `false` for `stt.deepgram.audio_source=m4a_copy`; `true` otherwise |
 | `notifications.telegram.bot_token` | (empty) | Read at runtime from `config.yml`. If set with chat ID, errors are posted to Telegram |
-| `notifications.telegram.chat_id` | (empty) | Read at runtime from `config.yml`. Telegram chat to receive error notifications |
+| `notifications.telegram.chat_id` | (empty) | Read at runtime from `config.yml`. Telegram chat to receive error notifications; `gdstt summary --telegram` sends call scores there too |
 | `data_dir` | `.` | Base directory for credentials/token files and other instance state |
 | `proxy_url` | (empty) | Optional `http`/`https`/`socks5` proxy for Telegram, Deepgram, and OpenAI |
 | `stt.provider` | `deepgram` | `deepgram` by default. Set `disabled` (or empty) to skip transcription and only manage MP3 artifacts |
