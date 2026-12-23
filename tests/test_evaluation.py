@@ -46,6 +46,9 @@ def _config(tmp_path, **over):
 def test_parse_scores():
     assert evaluation.parse_scores(ANSWER, CRITERIA) == {"talk": 2, "close": 1}
     assert evaluation.parse_scores(NOT_SCORED, CRITERIA) is None
+    # Without the fence, as the model often answers.
+    bare = ANSWER.replace("```yaml\n", "").replace("```\n", "")
+    assert evaluation.parse_scores(bare, CRITERIA) == {"talk": 2, "close": 1}
 
 
 @pytest.mark.parametrize(

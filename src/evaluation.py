@@ -19,7 +19,10 @@ logger = logging.getLogger(__name__)
 
 PRESET = "evaluation"
 
-_YAML_BLOCK_RE = re.compile(r"\A\s*```(?:ya?ml)?[ \t]*\n(.*?)\n```", re.DOTALL)
+# The model often drops the fence: a bare block then ends at a blank line or a heading.
+_YAML_BLOCK_RE = re.compile(
+    r"\A\s*(?:```(?:ya?ml)?[ \t]*\n(.*?)\n```|(scored:.*?)(?=\n[ \t]*\n|\n#|\Z))", re.DOTALL
+)
 _ADVICE_RE = re.compile(r"^#{1,6}[ \t]*Главный совет[ \t:]*$", re.MULTILINE)
 _DAY_RE = re.compile(r"\d{4}-\d\d-\d\d")
 
@@ -55,7 +58,7 @@ def parse_scores(text: str, criteria: Sequence[Criterion]) -> dict[str, int] | N
     """
     block = _YAML_BLOCK_RE.match(text)
     try:
-        data = yaml.safe_load(block.group(1)) if block else None
+        data = yaml.safe_load(block[1] or block[2]) if block else None
     except yaml.YAMLError:
         data = None
     if not isinstance(data, dict):
